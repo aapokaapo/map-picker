@@ -20,6 +20,7 @@ npm test           # run a full veto through the API
 5. In the **pick phase**, captains take turns picking map/mode combinations until the series has enough games. A combination can only be played once.
    - **Random Pick** picks one at random from the combinations still available.
    - Origin CTF asks the picker to choose **5 Flag or 3 Flag**. A Random Pick also picks the variant at random.
+6. **Copy series** (under Series) copies the result as text ready to paste into Discord: the teams, the bans, and each game's mode, map and who picked it.
 
 Optional: "The same map can only be played once in the series" (off by default). The server refuses a ban that would leave too few combinations to finish the series.
 

@@ -177,3 +177,24 @@ dialog#choice::backdrop { background: rgba(0, 0, 0, .6); }
 .tag.offline { color: #ffc400; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #55616d; margin-right: 6px; vertical-align: 1px; }
 .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+
+/* Modes stacked vertically, maps side by side within each mode. */
+.board { display: flex; flex-direction: column; gap: 10px; }
+.mode-col { display: grid; grid-template-columns: 180px 1fr; align-items: center; gap: 14px; padding: 10px 14px; }
+.mode-col h4 { margin: 0; }
+.mode-maps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.mode-maps .combo { margin: 0; }
+
+.pool { display: flex; flex-direction: column; gap: 12px; }
+.pool fieldset .mode-maps { margin-top: 4px; }
+.pool label.pool-item { position: relative; display: block; margin: 0; }
+.pool-item .tile { max-width: none; }
+.pool-item input { position: absolute; top: 6px; left: 13%; z-index: 1; width: 16px; height: 16px; margin: 0; }
+
+.series-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+
+@media (max-width: 760px) {
+  .mode-col { grid-template-columns: 1fr; gap: 8px; }
+  .mode-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.combo.picked .variant-tag { top: auto; right: auto; bottom: 8%; left: 10%; }

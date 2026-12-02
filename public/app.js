@@ -83,10 +83,10 @@ function renderPoolPicker() {
   pool.innerHTML = Object.entries(MAPS).map(([mode, maps]) => `
     <fieldset>
       <legend>${modeIcon(mode)} ${esc(mode)} <button type="button" class="toggle-all" data-mode="${esc(mode)}">toggle all</button></legend>
-      ${maps.map((m) => `
+      <div class="mode-maps">${maps.map((m) => `
         <label class="pool-item"><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(m.map)}" ${m.off ? '' : 'checked'}>
           <span class="tile">${mapArt(m.map)}${variantTag(m)}</span></label>
-      `).join('')}
+      `).join('')}</div>
     </fieldset>`).join('');
   updatePoolCount();
 }
@@ -336,7 +336,7 @@ function renderColumns(renderCombo) {
   const byMode = {};
   for (const c of state.config.pool) (byMode[c.mode] ||= []).push(c);
   return Object.entries(byMode).map(([mode, combos]) => `
-    <div class="mode-col"><h4>${modeIcon(mode)}<span>${esc(mode)}</span></h4>${combos.map(renderCombo).join('')}</div>`).join('');
+    <div class="mode-col"><h4>${modeIcon(mode)}<span>${esc(mode)}</span></h4><div class="mode-maps">${combos.map(renderCombo).join('')}</div></div>`).join('');
 }
 
 $('#board').addEventListener('click', async (e) => {
@@ -372,6 +372,30 @@ function renderLogs() {
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
 }
 
+// Plain text for pasting into Discord (uses Discord markdown).
+function seriesText() {
+  const s = state;
+  const team = (side) => (s.captains[side] ? s.captains[side].name : SIDE_LABEL[side]);
+  const lines = [`**${team('home')} vs ${team('away')}** · BO${s.config.bestOf} · room ${s.code}`];
+  if (s.bans.length) {
+    lines.push(`Bans: ${s.bans.map((b) => `~~${b.mode} – ${b.map}~~ (${team(b.side)})`).join(', ')}`);
+  }
+  s.picks.forEach((p, i) => {
+    const mode = p.variant ? `${p.mode} (${p.variant})` : p.mode;
+    lines.push(`Game ${i + 1}: **${mode} – ${p.map}** · ${team(p.side)} pick${p.random ? ' 🎲' : ''}`);
+  });
+  if (s.phase !== 'done') lines.push(`_Veto in progress: ${s.picks.length}/${s.config.bestOf} games picked_`);
+  return lines.join('\n');
+}
+
+$('#btn-copy-series').addEventListener('click', async () => {
+  const btn = $('#btn-copy-series');
+  const text = seriesText();
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied!'; }
+  catch { prompt('Copy the series:', text); }
+  setTimeout(() => { btn.textContent = 'Copy series'; }, 1500);
+});
+
 function renderRoom() {
   const s = state;
   $('#room-code').textContent = s.code;
@@ -385,6 +409,7 @@ function renderRoom() {
   renderPhaseActions();
   renderBoard();
   renderLogs();
+  $('#btn-copy-series').classList.toggle('hidden', state.picks.length === 0);
 }
 
 $('#btn-copy').addEventListener('click', async () => {
