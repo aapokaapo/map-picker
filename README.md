@@ -43,7 +43,7 @@ Rooms are kept in server memory and removed after 6 hours of inactivity. Restart
 Maps without an image are shown as a generated banner with the map name. Add the file and restart the server.
 
 ### Making a new map banner
-`tools/make-banner.py` turns any screenshot into a banner that matches the others: 535×157, slanted edges, dark bar and the name in **Horyzen**, the font used on the original banners. Horyzen is by LyonsType and licensed CC BY-NC-SA 4.0 (non-commercial, credit required). It isn't bundled: download it from DaFont and put `Horyzen*.ttf` in `tools/fonts/`. The script then uses it automatically. Until then it falls back to Exo 2 Light (SIL OFL, bundled).
+`tools/make-banner.py` turns any screenshot into a banner that matches the others: 535×157, slanted edges, dark bar and the name in **Horyzen**, the font used on the original banners. Horyzen is by LyonsType, licensed CC BY-NC-SA 4.0: non-commercial use, credit required (see `tools/fonts/HORYZEN-LICENSE.md`). It's bundled in `tools/fonts/`. If it's missing, the script falls back to Exo 2 Light (SIL OFL).
 
 ```bash
 pip install pillow

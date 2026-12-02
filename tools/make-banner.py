@@ -2,9 +2,9 @@
 """Make a map banner in the same style as public/img/maps/*.png.
 
 535x157, slanted left/right edges with transparent corners, dark bar along the
-bottom and the map name right-aligned. The original banners use Horyzen
-(LyonsType, CC BY-NC-SA 4.0): put Horyzen.ttf in tools/fonts/ and it is used
-automatically; otherwise Exo 2 Light (SIL OFL, bundled) is the stand-in.
+bottom and the map name right-aligned. It uses Horyzen, the font on the
+original banners (LyonsType, CC BY-NC-SA 4.0, bundled in tools/fonts/), and
+falls back to Exo 2 Light (SIL OFL) if Horyzen is missing.
 
 Usage:
   python3 tools/make-banner.py SCREENSHOT "Map Name" [--focus 0.5] [--font FILE.ttf] [-o OUT.png]
@@ -23,7 +23,7 @@ SLANT = 42            # horizontal offset of the slanted edges (top-left starts 
 BAR_TOP = 113         # dark name bar from here to the bottom
 BAR_ALPHA = 120       # 0-255 darkness of the bar
 TEXT_RIGHT = 445      # right edge of the map name
-CAP_HEIGHT = 28       # pixel height of capital letters
+CAP_HEIGHT = 26       # pixel height of capital letters
 TEXT_BASELINE = 148
 
 HERE = os.path.dirname(os.path.abspath(__file__))
