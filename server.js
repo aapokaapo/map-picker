@@ -1,6 +1,9 @@
 'use strict';
 // Halo Infinite map veto server. No dependencies: Node's http module + Server-Sent Events.
-// Rooms live in memory and expire after ROOM_TTL_MS of inactivity.
+// Rooms live in memory, are saved to DATA_FILE so they survive a restart, and
+// expire after ROOM_TTL_HOURS (default 24) without activity or connected viewers.
+// A captain who loses connection keeps their seat: the browser remembers it, and
+// a personal rejoin code restores it from any device.
 
 const http = require('http');
 const fs = require('fs');
@@ -18,7 +21,12 @@ for (const [mode, maps] of Object.entries(require('./maps'))) {
 const poolEntry = (mode, map) => (MAP_POOL[mode] || []).find((m) => m.map === map) || null;
 
 const PORT = Number(process.env.PORT) || 3000;
-const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const ROOM_TTL_MS = (Number(process.env.ROOM_TTL_HOURS) || 24) * 60 * 60 * 1000;
+const DATA_FILE = process.env.DATA_FILE === undefined
+  ? path.join(__dirname, 'data', 'rooms.json')
+  : process.env.DATA_FILE; // set DATA_FILE= (empty) to keep rooms in memory only
+const REJOIN_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const MAX_REJOIN_FAILURES = 20; // per room, then rejoin codes for that room are locked
 const BEST_OF = [3, 5, 7, 9];
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const SIDES = ['home', 'away'];
@@ -37,6 +45,17 @@ function newCode() {
 }
 
 const newToken = () => crypto.randomBytes(16).toString('hex');
+function newRejoinCode() {
+  let code = '';
+  for (let i = 0; i < 6; i++) code += REJOIN_ALPHABET[crypto.randomInt(REJOIN_ALPHABET.length)];
+  return code;
+}
+const newCaptain = (name, side) => ({
+  token: newToken(),
+  rejoinCode: newRejoinCode(),
+  name: cleanName(name, side === 'home' ? 'Home' : 'Away'),
+  ready: false,
+});
 const comboKey = (c) => `${c.mode}|${c.map}`;
 const cleanName = (s, fallback) => String(s || '').trim().slice(0, 32) || fallback;
 
@@ -89,7 +108,6 @@ function createRoom(body) {
     throw new Error(`Pool too small: ${pool.length} combinations minus ${2 * bansPerTeam} bans leaves fewer than ${bestOf}.`);
   }
 
-  const token = newToken();
   const room = {
     code: newCode(),
     lastActive: Date.now(),
@@ -99,19 +117,33 @@ function createRoom(body) {
     turn: null,
     bans: [],
     picks: [],
+    rejoinFailures: 0,
     clients: new Set(),
   };
-  room.captains[side] = { token, name: cleanName(body.name, side === 'home' ? 'Home' : 'Away'), ready: false };
+  room.captains[side] = newCaptain(body.name, side);
   rooms.set(room.code, room);
-  return { room, token, side };
+  return { room, token: room.captains[side].token, side };
 }
 
 function joinRoom(room, body) {
   const side = SIDES.find((s) => !room.captains[s]);
   if (!side) throw Object.assign(new Error('Room is full. Joining as a spectator.'), { status: 409 });
-  const token = newToken();
-  room.captains[side] = { token, name: cleanName(body.name, side === 'home' ? 'Home' : 'Away'), ready: false };
-  return { token, side };
+  room.captains[side] = newCaptain(body.name, side);
+  return { token: room.captains[side].token, side };
+}
+
+// Returning captain on any device: the personal rejoin code gives back the seat.
+function rejoinRoom(room, code) {
+  if (room.rejoinFailures >= MAX_REJOIN_FAILURES) {
+    throw Object.assign(new Error('Too many wrong rejoin codes for this room.'), { status: 429 });
+  }
+  const wanted = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const side = SIDES.find((s) => room.captains[s] && room.captains[s].rejoinCode === wanted);
+  if (!side) {
+    room.rejoinFailures++;
+    throw Object.assign(new Error('Wrong rejoin code.'), { status: 403 });
+  }
+  return { token: room.captains[side].token, side };
 }
 
 function sideForToken(room, token) {
@@ -188,10 +220,12 @@ function pick(room, side, combo, variant, random) {
 }
 
 function publicState(room, you) {
-  const cap = (s) => room.captains[s] && { name: room.captains[s].name, ready: room.captains[s].ready };
+  const online = (s) => [...room.clients].some((c) => c.side === s);
+  const cap = (s) => room.captains[s] && { name: room.captains[s].name, ready: room.captains[s].ready, online: online(s) };
   return {
     code: room.code,
     you, // 'home' | 'away' | null (spectator)
+    rejoinCode: you ? room.captains[you].rejoinCode : null, // only ever sent to that captain
     config: room.config,
     captains: { home: cap('home'), away: cap('away') },
     phase: room.phase,
@@ -202,10 +236,54 @@ function publicState(room, you) {
   };
 }
 
-function broadcast(room) {
+function broadcast(room, { save = true } = {}) {
   room.lastActive = Date.now();
   for (const client of room.clients) {
     client.res.write(`data: ${JSON.stringify(publicState(room, client.side))}\n\n`);
+  }
+  if (save) scheduleSave();
+}
+
+// ---------- persistence ----------
+
+function serialize() {
+  return [...rooms.values()].map(({ clients, ...room }) => room);
+}
+
+function restore(list) {
+  for (const r of list || []) {
+    for (const s of SIDES) if (r.captains[s] && !r.captains[s].rejoinCode) r.captains[s].rejoinCode = newRejoinCode();
+    rooms.set(r.code, { rejoinFailures: 0, ...r, clients: new Set() });
+  }
+}
+
+let saveTimer = null;
+function scheduleSave() {
+  if (!DATA_FILE || saveTimer) return;
+  saveTimer = setTimeout(saveNow, 500);
+}
+
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!DATA_FILE) return;
+  try {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    const tmp = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(serialize()));
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (err) {
+    console.error('Could not save rooms:', err.message);
+  }
+}
+
+function loadSaved() {
+  if (!DATA_FILE || !fs.existsSync(DATA_FILE)) return;
+  try {
+    restore(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
+    console.log(`Restored ${rooms.size} room(s) from ${DATA_FILE}`);
+  } catch (err) {
+    console.error('Could not load saved rooms:', err.message);
   }
 }
 
@@ -257,6 +335,11 @@ function getRoom(code) {
 async function handleApi(req, res, url) {
   const route = url.pathname.slice('/api/'.length);
 
+  if (req.method === 'GET' && route === 'room') {
+    const room = getRoom(url.searchParams.get('room'));
+    return sendJson(res, 200, { code: room.code, phase: room.phase });
+  }
+
   if (req.method === 'GET' && route === 'maps') return sendJson(res, 200, { maps: MAP_POOL, images: IMAGES, bestOf: BEST_OF });
 
   if (req.method === 'GET' && route === 'events') {
@@ -270,9 +353,14 @@ async function handleApi(req, res, url) {
     });
     const client = { res, side };
     room.clients.add(client);
-    res.write(`data: ${JSON.stringify(publicState(room, side))}\n\n`);
-    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-    req.on('close', () => { clearInterval(ping); room.clients.delete(client); });
+    // Everyone (including this client) gets the new online status.
+    broadcast(room, { save: false });
+    const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+    req.on('close', () => {
+      clearInterval(ping);
+      room.clients.delete(client);
+      if (side) broadcast(room, { save: false });
+    });
     return;
   }
 
@@ -289,6 +377,10 @@ async function handleApi(req, res, url) {
   if (route === 'join') {
     const existing = sideForToken(room, body.token);
     if (existing) return sendJson(res, 200, { code: room.code, token: body.token, side: existing });
+    if (body.rejoin) {
+      const { token, side } = rejoinRoom(room, body.rejoin);
+      return sendJson(res, 200, { code: room.code, token, side });
+    }
     const { token, side } = joinRoom(room, body);
     broadcast(room);
     return sendJson(res, 200, { code: room.code, token, side });
@@ -333,12 +425,17 @@ const server = http.createServer(async (req, res) => {
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    if (room.clients.size === 0 && now - room.lastActive > ROOM_TTL_MS) rooms.delete(code);
+    if (room.clients.size === 0 && now - room.lastActive > ROOM_TTL_MS) {
+      rooms.delete(code);
+      scheduleSave();
+    }
   }
 }, 10 * 60 * 1000).unref();
 
 if (require.main === module) {
+  loadSaved();
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { saveNow(); process.exit(0); });
   server.listen(PORT, () => console.log(`Halo map veto running on http://localhost:${PORT}`));
 }
 
-module.exports = { server, rooms };
+module.exports = { server, rooms, serialize, restore, ROOM_TTL_MS };

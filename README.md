@@ -34,7 +34,23 @@ The pool is set in `maps.js`. Current season:
 | Oddball | Streets, Live Fire, Recharge, Lattice |
 | Slayer | Live Fire, Recharge, Streets, Solitude, Origin |
 
-Rooms are kept in server memory and removed after 6 hours of inactivity. Restarting the server deletes all rooms.
+## Lost connection / rejoining
+- **Same browser:** the captain's seat is saved in the browser. If the connection drops (bad network, phone sleeps, server restart), the page keeps reconnecting by itself. Reopening the room link also works.
+- **Another device or cleared browser:** each captain sees a personal **rejoin code** and a **Copy rejoin link** button in the room. Open the link, or use Join Room with the room code + rejoin code. Spectators never see these codes. After 20 wrong guesses, rejoin codes for that room are locked.
+- The other captain sees **Disconnected**. If it's the disconnected captain's turn, the page says it's waiting for them. Nothing is decided for them, and the veto continues when they're back.
+
+Rooms are kept for **24 hours after the last activity** (`ROOM_TTL_HOURS`). They're saved to `data/rooms.json` (`DATA_FILE`), so a server restart doesn't lose them.
+
+## Running with pm2
+```bash
+npm install -g pm2
+pm2 start ecosystem.config.js     # starts on port 3000 (edit ecosystem.config.js to change)
+pm2 save                          # remember the app
+pm2 startup                       # start pm2 on boot (run the command it prints)
+```
+Useful: `pm2 logs map-picker`, `pm2 restart map-picker`, `pm2 status`.
+Keep it to **one instance** (don't use `-i max` or cluster mode). Rooms live in the process's memory, so several processes would each have different rooms.
+Rooms are saved to `data/rooms.json` on every change and when pm2 stops or restarts the app, so a restart doesn't lose any vetoes.
 
 ## Images
 - Map banners: `public/img/maps/<name>.png`. The file name is the map name in lowercase with spaces replaced by `-` (e.g. `live-fire.png`, 535×157).

@@ -147,11 +147,12 @@ $('#form-join').addEventListener('submit', async (e) => {
   const code = f.room.value.trim().toUpperCase();
   $('#join-error').textContent = '';
   try {
-    const res = await api('join', { room: code, name: f.name.value, token: localStorage.getItem(tokenKey(code)) });
+    const rejoin = f.rejoin.value.trim();
+    const res = await api('join', { room: code, name: f.name.value, rejoin: rejoin || undefined, token: localStorage.getItem(tokenKey(code)) });
     saveSession(res.code, res.token);
     go(`/${res.code}`);
   } catch (err) {
-    if (err.status === 409) { // room full -> spectate
+    if (err.status === 409) { // room full -> spectate (a returning captain uses the rejoin code instead)
       saveSession(code, null);
       go(`/${code}?watch=1`);
       return;
@@ -162,23 +163,60 @@ $('#form-join').addEventListener('submit', async (e) => {
 
 // ---------- room ----------
 
+let retryTimer = null;
+let retryDelay = 1000;
+
+function setConnection(status) {
+  const el = $('#connection');
+  el.className = `connection ${status}`;
+  el.textContent = {
+    ok: '',
+    reconnecting: 'Connection lost. Reconnecting… Your seat is kept for you.',
+    gone: 'This room no longer exists. Rooms are removed after 24 hours without activity.',
+  }[status];
+}
+
+// Live updates over Server-Sent Events. If the connection drops (network loss,
+// sleeping phone, server restart) keep retrying with backoff until the room is gone.
 function connect(code, token) {
+  clearTimeout(retryTimer);
   if (source) source.close();
   const qs = new URLSearchParams({ room: code });
   if (token) qs.set('token', token);
-  source = new EventSource(`/api/events?${qs}`);
-  source.onmessage = (e) => {
+  const es = new EventSource(`/api/events?${qs}`);
+  source = es;
+  es.onmessage = (e) => {
+    retryDelay = 1000;
+    setConnection('ok');
     state = JSON.parse(e.data);
-    $('#room-error').textContent = '';
     renderRoom();
   };
-  source.onerror = () => {
-    // EventSource reconnects on its own; a 404 (room gone) closes it.
-    if (source.readyState === EventSource.CLOSED) {
-      $('#room-error').textContent = 'Room not found or connection lost.';
+  es.onerror = async () => {
+    es.close();
+    if (source !== es) return; // replaced or left the room
+    source = null;
+    setConnection('reconnecting');
+    try {
+      await api(`room?room=${encodeURIComponent(code)}`);
+    } catch (err) {
+      if (err.status === 404) { setConnection('gone'); return; }
     }
+    if (session?.code !== code) return;
+    retryTimer = setTimeout(() => connect(code, token), retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 10000);
   };
 }
+
+// Reconnect right away when the tab/phone wakes up or the network comes back.
+function reconnectNow() {
+  if (session && !source && !$('#view-room').classList.contains('hidden')
+      && !$('#connection').classList.contains('gone')) {
+    retryDelay = 1000;
+    connect(session.code, session.token);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnectNow(); });
+window.addEventListener('online', reconnectNow);
 
 async function action(path, extra = {}) {
   $('#room-error').textContent = '';
@@ -198,8 +236,9 @@ function teamCard(side) {
   let tag = '';
   if (!c) tag = '<span class="tag waiting">Waiting for captain…</span>';
   else if (state.phase === 'lobby') tag = c.ready ? '<span class="tag ready">✔ Ready</span>' : '<span class="tag waiting">Not ready</span>';
+  if (c && !c.online) tag += ' <span class="tag offline">Disconnected</span>';
   el.innerHTML = `
-    <div class="side">${SIDE_LABEL[side].toUpperCase()}${isYou ? ' · YOU' : ''}</div>
+    <div class="side"><span class="dot ${c && c.online ? 'on' : ''}"></span>${SIDE_LABEL[side].toUpperCase()}${isYou ? ' · YOU' : ''}</div>
     <div class="name">${c ? esc(c.name) : '—'}</div>
     ${tag}`;
 }
@@ -226,6 +265,9 @@ function renderStatus() {
     text = yourTurn
       ? `Your turn to pick game ${n} of ${s.config.bestOf}${s.picks.length + 1 === s.config.bestOf ? ' (final game)' : ''}`
       : `${teamName(s.turn)} is picking game ${n} of ${s.config.bestOf}`;
+  }
+  if ((s.phase === 'ban' || s.phase === 'pick') && s.turn !== s.you && s.captains[s.turn] && !s.captains[s.turn].online) {
+    text = `${teamName(s.turn)} is disconnected. Waiting for them to rejoin…`;
   } else if (s.phase === 'done') {
     text = s.picks.length >= s.config.bestOf
       ? 'Veto complete. Good luck, have fun!'
@@ -326,9 +368,27 @@ function renderLogs() {
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
 }
 
+function renderRejoin() {
+  const el = $('#rejoin');
+  if (!state.rejoinCode) { el.innerHTML = ''; return; }
+  el.innerHTML = `
+    <div class="muted small">Your rejoin code</div>
+    <div class="rejoin-code">${esc(state.rejoinCode)}</div>
+    <button id="btn-copy-rejoin" class="btn small">Copy rejoin link</button>
+    <div class="muted small hint">Lost connection or switching device? Open the rejoin link,
+      or use Join Room with the room code and this rejoin code. Keep it to yourself.</div>`;
+  $('#btn-copy-rejoin').onclick = async () => {
+    const link = `${location.origin}/${state.code}?rejoin=${state.rejoinCode}`;
+    try { await navigator.clipboard.writeText(link); $('#btn-copy-rejoin').textContent = 'Copied!'; }
+    catch { prompt('Copy this link:', link); }
+    setTimeout(() => { const b = $('#btn-copy-rejoin'); if (b) b.textContent = 'Copy rejoin link'; }, 1500);
+  };
+}
+
 function renderRoom() {
   const s = state;
   $('#room-code').textContent = s.code;
+  renderRejoin();
   $('#series-info').innerHTML = `BO${s.config.bestOf} · ${s.config.bansPerTeam} ban(s) per team · `
     + `first ban: ${SIDE_LABEL[s.config.banStarter]} · first pick: ${SIDE_LABEL[s.config.pickStarter]}`
     + (s.config.noRepeatMaps ? ' · no repeat maps' : '');
@@ -356,8 +416,16 @@ function route() {
   if (location.pathname === '/create') { show('create'); return; }
   if (location.pathname === '/join') { show('join'); return; }
   if (/^[A-Z0-9]{5}$/.test(code)) {
+    const params = new URLSearchParams(location.search);
+    if (params.has('rejoin')) {
+      // Rejoin link: trade the personal code for this captain's seat, then clean the URL.
+      api('join', { room: code, rejoin: params.get('rejoin') })
+        .then((res) => { saveSession(res.code, res.token); history.replaceState(null, '', `/${res.code}`); route(); })
+        .catch((err) => { $('#form-join').room.value = code; show('join'); $('#join-error').textContent = err.message; });
+      return;
+    }
     const token = localStorage.getItem(tokenKey(code));
-    const watching = new URLSearchParams(location.search).has('watch');
+    const watching = params.has('watch');
     if (!token && !watching) {
       // Invite link opened by someone without a seat: offer join with the code prefilled.
       $('#form-join').room.value = code;
@@ -366,6 +434,7 @@ function route() {
     }
     saveSession(code, token);
     show('room');
+    setConnection('ok');
     connect(code, token);
     return;
   }

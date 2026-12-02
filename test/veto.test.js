@@ -1,11 +1,12 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { server } = require('../server');
+process.env.DATA_FILE = ''; // tests never write rooms to disk
+const { server, rooms, serialize, restore, ROOM_TTL_MS } = require('../server');
 
 let base;
 test.before(() => new Promise((r) => server.listen(0, () => { base = `http://localhost:${server.address().port}`; r(); })));
-test.after(() => server.close());
+test.after(() => { server.closeAllConnections(); server.close(); });
 
 async function post(path, body) {
   const res = await fetch(`${base}/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -132,4 +133,95 @@ test('rejects bad configs and impossible bans', async () => {
   assert.equal((await post('ban', { room: g.code, token: g.home, combo: p[2] })).status, 200); // Lattice out: 3 maps left
   assert.equal((await post('ban', { room: g.code, token: g.away, combo: p[3] })).status, 400); // would leave 2 maps
   assert.equal((await post('ban', { room: g.code, token: g.away, combo: p[0] })).status, 200); // Recharge still via Strongholds
+});
+
+// Open a live connection and collect every state it receives.
+async function listen(code, token) {
+  const ctrl = new AbortController();
+  const res = await fetch(`${base}/api/events?room=${code}&token=${token || ''}`, { signal: ctrl.signal });
+  const reader = res.body.getReader();
+  const states = [];
+  let buf = '';
+  (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += new TextDecoder().decode(value);
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (chunk.startsWith('data: ')) states.push(JSON.parse(chunk.slice(6)));
+        }
+      }
+    } catch { /* aborted */ }
+  })();
+  const until = async (pred) => {
+    for (let t = 0; t < 100; t++) { const s = states.findLast(pred); if (s) return s; await new Promise((r) => setTimeout(r, 20)); }
+    throw new Error('timed out waiting for state');
+  };
+  return { close: () => ctrl.abort(), until, last: () => states[states.length - 1] };
+}
+
+test('reconnect: online status, rejoin code from another device, seat kept', async () => {
+  const pool = await defaultPool();
+  const { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, banStarter: 'away', pool });
+
+  const h = await listen(code, home);
+  const a = await listen(code, away);
+  let s = await h.until((x) => x.captains.away.online && x.captains.home.online);
+  assert.match(s.rejoinCode, /^[A-Z0-9]{6}$/);
+  const homeRejoin = s.rejoinCode;
+  const awayRejoin = (await a.until(() => true)).rejoinCode;
+  assert.notEqual(homeRejoin, awayRejoin);
+
+  // Spectators never see rejoin codes.
+  const spec = await snapshot(code, null);
+  assert.equal(spec.rejoinCode, null);
+  assert.ok(!JSON.stringify(spec).includes(homeRejoin));
+
+  // Away drops: home sees it offline.
+  a.close();
+  await h.until((x) => !x.captains.away.online);
+
+  // Away comes back on a new device with the rejoin code (lower-case, with a typo-space).
+  const r = await post('join', { room: code, rejoin: ` ${awayRejoin.toLowerCase()}` });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.side, 'away');
+  assert.equal(r.data.token, away);
+  const a2 = await listen(code, r.data.token);
+  await h.until((x) => x.captains.away.online);
+
+  // Wrong code is refused and does not give a seat.
+  assert.equal((await post('join', { room: code, rejoin: 'ZZZZZZ' })).status, 403);
+
+  // Away can act with the restored seat (away bans first in this room).
+  s = await snapshot(code, home);
+  assert.equal(s.phase, 'ban');
+  assert.equal((await post('ban', { room: code, token: r.data.token, combo: pool[0] })).status, 200);
+  h.close(); a2.close();
+});
+
+test('rejoin codes lock after repeated wrong guesses', async () => {
+  const pool = await defaultPool();
+  const { code } = await readyRoom({ bestOf: 3, bansPerTeam: 0, pool });
+  for (let i = 0; i < 20; i++) assert.equal((await post('join', { room: code, rejoin: 'AAAAAA' })).status, 403);
+  assert.equal((await post('join', { room: code, rejoin: 'AAAAAA' })).status, 429);
+});
+
+test('rooms survive a server restart (save + restore) and the timeout is generous', async () => {
+  assert.ok(ROOM_TTL_MS >= 24 * 60 * 60 * 1000);
+  const pool = await defaultPool();
+  const { code, home } = await readyRoom({ bestOf: 5, bansPerTeam: 1, pool });
+  await post('ban', { room: code, token: home, combo: pool[3] });
+  const saved = JSON.parse(JSON.stringify(serialize()));
+  assert.ok(!JSON.stringify(saved).includes('"clients"'));
+  rooms.clear();
+  assert.equal((await fetch(`${base}/api/room?room=${code}`)).status, 404);
+  restore(saved);
+  assert.equal((await fetch(`${base}/api/room?room=${code}`)).status, 200);
+  const s = await snapshot(code, home);
+  assert.equal(s.you, 'home');
+  assert.equal(s.bans.length, 1);
+  assert.equal(s.config.bestOf, 5);
 });

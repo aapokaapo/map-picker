@@ -168,3 +168,16 @@ dialog#choice {
 dialog#choice::backdrop { background: rgba(0, 0, 0, .6); }
 #choice-title { font-size: 17px; font-weight: 700; margin: 0 0 16px; }
 .choice-buttons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* Reconnection */
+.connection { text-align: center; border-radius: 6px; margin-top: 16px; padding: 8px 12px; font-weight: 600; }
+.connection.ok { display: none; }
+.connection.reconnecting { background: rgba(255, 196, 0, .12); border: 1px solid #ffc400; color: #ffd84d; }
+.connection.gone { background: rgba(255, 90, 79, .12); border: 1px solid var(--ban); color: var(--ban); }
+.tag.offline { color: #ffc400; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #55616d; margin-right: 6px; vertical-align: 1px; }
+.dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.rejoin { max-width: 320px; }
+.rejoin-code { font-size: 20px; font-weight: 800; letter-spacing: .2em; margin: 2px 0 6px; }
+.rejoin .hint { margin-top: 6px; }
+.small-code { font-size: 16px; letter-spacing: .2em; }
