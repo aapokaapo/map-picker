@@ -5,6 +5,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const SIDE_LABEL = { home: 'Home', away: 'Away' };
 
 let MAPS = {};
+let IMAGES = { maps: {}, modes: {} };
 let state = null;
 let session = null; // { code, token }
 let source = null;
@@ -38,15 +39,30 @@ function go(path) {
   route();
 }
 
+// ---------- images ----------
+
+function modeIcon(mode, cls = 'mode-icon') {
+  const src = IMAGES.modes[mode];
+  return src ? `<img class="${cls}" src="${src}" alt="">` : '';
+}
+
+// A map banner: the provided artwork, or a styled fallback with the map name.
+function mapArt(map) {
+  const src = IMAGES.maps[map];
+  return src
+    ? `<img class="map-img" src="${src}" alt="${esc(map)}" draggable="false">`
+    : `<span class="map-fallback"><span>${esc(map)}</span></span>`;
+}
+
 // ---------- create form ----------
 
 function renderPoolPicker() {
   const pool = $('#pool');
   pool.innerHTML = Object.entries(MAPS).map(([mode, maps]) => `
     <fieldset>
-      <legend>${esc(mode)} <button type="button" class="toggle-all" data-mode="${esc(mode)}">toggle all</button></legend>
+      <legend>${modeIcon(mode)} ${esc(mode)} <button type="button" class="toggle-all" data-mode="${esc(mode)}">toggle all</button></legend>
       ${maps.map((map) => `
-        <label><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(map)}" checked> ${esc(map)}</label>
+        <label class="pool-item"><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(map)}" checked>${mapArt(map)}</label>
       `).join('')}
     </fieldset>`).join('');
   updatePoolCount();
@@ -223,7 +239,7 @@ function renderBoard() {
   const board = $('#board');
   if (s.phase === 'lobby') {
     // Preview the pool in the lobby.
-    board.innerHTML = renderColumns((c) => `<button class="combo" disabled>${esc(c.map)}</button>`);
+    board.innerHTML = renderColumns((c) => `<button class="combo" disabled>${mapArt(c.map)}</button>`);
     return;
   }
   const key = (c) => `${c.mode}|${c.map}`;
@@ -236,14 +252,14 @@ function renderBoard() {
     const k = key(c);
     if (bans.has(k)) {
       const b = bans.get(k);
-      return `<button class="combo banned" disabled>${esc(c.map)}<span class="who ${b.side}">BAN ${SIDE_LABEL[b.side].toUpperCase()}</span></button>`;
+      return `<button class="combo banned" disabled>${mapArt(c.map)}<span class="badge ${b.side}">BANNED · ${SIDE_LABEL[b.side].toUpperCase()}</span></button>`;
     }
     if (picks.has(k)) {
       const p = picks.get(k);
-      return `<button class="combo picked" disabled>${esc(c.map)}<span class="who ${p.side}">G${p.game} ${SIDE_LABEL[p.side].toUpperCase()}</span></button>`;
+      return `<button class="combo picked" disabled>${mapArt(c.map)}<span class="badge ${p.side}">GAME ${p.game} · ${SIDE_LABEL[p.side].toUpperCase()}</span></button>`;
     }
-    if (!avail.has(k)) return `<button class="combo unavailable" disabled title="Map already played">${esc(c.map)}</button>`;
-    return `<button class="combo" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}" ${canAct ? '' : 'disabled'}>${esc(c.map)}</button>`;
+    if (!avail.has(k)) return `<button class="combo unavailable" disabled title="Map already played">${mapArt(c.map)}</button>`;
+    return `<button class="combo${canAct ? ' actionable' : ''}" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}" ${canAct ? '' : 'disabled'}>${mapArt(c.map)}</button>`;
   });
 }
 
@@ -251,7 +267,7 @@ function renderColumns(renderCombo) {
   const byMode = {};
   for (const c of state.config.pool) (byMode[c.mode] ||= []).push(c);
   return Object.entries(byMode).map(([mode, combos]) => `
-    <div class="mode-col"><h4>${esc(mode)}</h4>${combos.map(renderCombo).join('')}</div>`).join('');
+    <div class="mode-col"><h4>${modeIcon(mode)}<span>${esc(mode)}</span></h4>${combos.map(renderCombo).join('')}</div>`).join('');
 }
 
 $('#board').addEventListener('click', (e) => {
@@ -266,10 +282,17 @@ $('#board').addEventListener('click', (e) => {
 function renderLogs() {
   const s = state;
   $('#ban-list').innerHTML = s.bans.map((b) =>
-    `<li><span class="who ${b.side}">${esc(SIDE_LABEL[b.side])}</span> banned <b>${esc(b.map)}</b> <span class="mode">${esc(b.mode)}</span></li>`
+    `<li>${modeIcon(b.mode, 'log-icon')}<span class="who ${b.side}">${esc(SIDE_LABEL[b.side])}</span> banned <b>${esc(b.map)}</b> <span class="mode">${esc(b.mode)}</span></li>`
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
-  $('#pick-list').innerHTML = s.picks.map((p) =>
-    `<li><b>${esc(p.mode)}</b> on <b>${esc(p.map)}</b> <span class="mode">(${esc(SIDE_LABEL[p.side])} pick)</span>${p.random ? '<span class="random">RANDOM</span>' : ''}</li>`
+  $('#pick-list').innerHTML = s.picks.map((p, i) =>
+    `<li class="game">
+      <span class="game-no">G${i + 1}</span>
+      <span class="game-art">${mapArt(p.map)}</span>
+      <span class="game-info">
+        <span class="game-mode">${modeIcon(p.mode, 'log-icon')}${esc(p.mode)}</span>
+        <span class="mode">${esc(SIDE_LABEL[p.side])} pick${p.random ? ' <span class="random">RANDOM</span>' : ''}</span>
+      </span>
+    </li>`
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
 }
 
@@ -326,6 +349,7 @@ window.addEventListener('popstate', route);
 
 api('maps').then((data) => {
   MAPS = data.maps;
+  IMAGES = data.images || IMAGES;
   renderPoolPicker();
   route();
 });

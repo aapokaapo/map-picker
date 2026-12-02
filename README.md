@@ -19,3 +19,9 @@ Optional: "The same map can only be played once in the series" (on by default). 
 The map list is in `maps.js`. Update it to match the current competitive rotation.
 
 Rooms are kept in server memory and removed after 6 hours of inactivity. Restarting the server deletes all rooms.
+
+## Images
+- Map banners: `public/img/maps/<name>.png`. The file name is the map name in lowercase with spaces replaced by `-` (e.g. `live-fire.png`, 535×157).
+- Mode icons: `public/img/modes/<mode>.png` (e.g. `capture-the-flag.png`, white on a transparent background).
+
+Maps without an image (currently Fortress, Forbidden and Lattice) are shown as a generated banner with the map name. Add the file and restart the server.

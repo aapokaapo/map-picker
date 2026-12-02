@@ -12,8 +12,9 @@
   --ok: #4fe08a;
 }
 * { box-sizing: border-box; }
+html { background: var(--bg); }
 body {
-  margin: 0;
+  margin: 0; min-height: 100vh;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: radial-gradient(ellipse at top, #13202d, var(--bg) 60%) fixed;
   color: var(--text);
@@ -83,26 +84,62 @@ input, select {
 .status .home { color: var(--home); }
 .status .away { color: var(--away); }
 
-.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 16px 0 28px; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0 28px; }
 .mode-col { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .mode-col h4 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+/* Map tiles: the artwork is a slanted banner with transparent corners. */
 .combo {
-  display: block; width: 100%; text-align: left; margin: 4px 0; padding: 8px 10px;
-  border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text);
-  font-size: 14px; cursor: pointer;
+  position: relative; display: block; width: 100%; padding: 0; margin: 6px 0;
+  border: 0; background: none; color: var(--text); cursor: pointer;
+  transition: transform .12s, filter .12s;
 }
-.combo:hover:not(:disabled) { border-color: var(--accent); background: #20303f; }
 .combo:disabled { cursor: default; }
-.combo.banned { text-decoration: line-through; color: var(--muted); background: transparent; border-style: dashed; }
-.combo.picked { background: rgba(63, 208, 255, .12); border-color: var(--accent); }
-.combo.unavailable { color: #55616d; background: transparent; }
-.combo .who { float: right; font-size: 11px; font-weight: 700; }
+.map-img, .map-fallback { display: block; width: 100%; aspect-ratio: 535 / 157; }
+.map-img { user-select: none; }
+.map-fallback {
+  clip-path: polygon(9% 0, 100% 0, 91% 100%, 0 100%);
+  background: linear-gradient(135deg, #2a3a4a, #121a22);
+  position: relative; container-type: inline-size;
+}
+.map-fallback span {
+  position: absolute; right: 9%; bottom: 0; left: 40%; padding: 1cqw 3cqw;
+  background: rgba(0,0,0,.6); text-align: right; font-size: 7.5cqw; font-weight: 300; letter-spacing: .04em; line-height: 1.1;
+}
+.combo.actionable:hover { transform: translateY(-2px) scale(1.02); filter: drop-shadow(0 0 8px rgba(63, 208, 255, .8)); }
+.combo.banned .map-img, .combo.banned .map-fallback { filter: grayscale(1) brightness(.4); }
+.combo.unavailable .map-img, .combo.unavailable .map-fallback { filter: grayscale(.8) brightness(.45); }
+.combo.picked { filter: drop-shadow(0 0 6px rgba(63, 208, 255, .9)); }
+.combo:disabled:not(.banned):not(.picked):not(.unavailable) { opacity: .85; }
+.badge {
+  position: absolute; top: 8%; left: 12%; padding: 2px 8px; border-radius: 3px;
+  font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #fff;
+}
+.combo.banned .badge { background: var(--ban); }
+.combo.picked .badge { background: var(--accent); color: #04121b; }
+.combo.banned::after {
+  content: ""; position: absolute; left: 6%; right: 6%; top: 50%; height: 3px;
+  background: var(--ban); transform: rotate(-6deg); opacity: .85;
+}
+.who { font-weight: 700; }
 .who.home { color: var(--home); }
 .who.away { color: var(--away); }
+
+.mode-col h4 { display: flex; align-items: center; gap: 8px; }
+.mode-icon { width: 26px; height: 26px; }
+.pool legend { display: flex; align-items: center; gap: 6px; }
+.pool label.pool-item { gap: 6px; margin: 6px 0; cursor: pointer; }
+.pool-item .map-img, .pool-item .map-fallback { width: 100%; max-width: 240px; }
+.pool-item input:not(:checked) + * { filter: grayscale(1) brightness(.4); }
 
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .log { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 12px 12px 36px; min-height: 60px; margin: 0; }
 .log li { padding: 5px 0; }
+.log-icon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; }
+.log.picks { list-style: none; padding: 12px; }
+.log li.game { display: grid; grid-template-columns: 36px minmax(120px, 220px) 1fr; align-items: center; gap: 12px; padding: 6px 0; }
+.game-no { font-weight: 800; color: var(--accent); font-size: 18px; }
+.game-info { display: flex; flex-direction: column; gap: 2px; }
+.game-mode { font-weight: 700; }
 .log .mode { color: var(--muted); }
 .picks li { font-size: 17px; }
 .random { font-size: 11px; color: var(--accent); margin-left: 6px; }

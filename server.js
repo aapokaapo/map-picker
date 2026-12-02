@@ -214,6 +214,18 @@ function readBody(req) {
   });
 }
 
+// Images live in public/img/{maps,modes}/<slug>.png, e.g. "Live Fire" -> live-fire.png.
+const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function imageUrl(kind, name) {
+  const file = path.join(__dirname, 'public', 'img', kind, `${slug(name)}.png`);
+  return fs.existsSync(file) ? `/img/${kind}/${slug(name)}.png` : null;
+}
+const IMAGES = { maps: {}, modes: {} };
+for (const [mode, maps] of Object.entries(MAP_POOL)) {
+  IMAGES.modes[mode] = imageUrl('modes', mode);
+  for (const map of maps) IMAGES.maps[map] = imageUrl('maps', map);
+}
+
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
@@ -229,7 +241,7 @@ function getRoom(code) {
 async function handleApi(req, res, url) {
   const route = url.pathname.slice('/api/'.length);
 
-  if (req.method === 'GET' && route === 'maps') return sendJson(res, 200, { maps: MAP_POOL, bestOf: BEST_OF });
+  if (req.method === 'GET' && route === 'maps') return sendJson(res, 200, { maps: MAP_POOL, images: IMAGES, bestOf: BEST_OF });
 
   if (req.method === 'GET' && route === 'events') {
     const room = getRoom(url.searchParams.get('room'));
@@ -283,6 +295,15 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    if (/^\/img\/(maps|modes)\/[a-z0-9-]+\.png$/.test(url.pathname)) {
+      const file = path.join(__dirname, 'public', url.pathname);
+      if (fs.existsSync(file)) {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        fs.createReadStream(file).pipe(res);
+        return;
+      }
+      res.writeHead(404); res.end(); return;
+    }
     // Any non-API path serves the SPA, so /ABCDE links work.
     const [file, type] = STATIC[url.pathname] || STATIC['/'];
     res.writeHead(200, { 'Content-Type': type });
