@@ -41,14 +41,21 @@ async function readyRoom(config) {
   return { code: c.data.code, home: c.data.token, away: j.data.token };
 }
 
-test('map list: season pool, Fortress/Forbidden off by default, Origin 3 Flag and 5 Flag as separate entries', async () => {
+test('map list: season pool, extra maps off by default, Origin 3 Flag and 5 Flag as separate entries', async () => {
   const { maps } = await (await fetch(`${base}/api/maps`)).json();
   const ctf = maps['Capture the Flag'];
   assert.deepEqual(ctf.map((m) => [m.map, m.variant || null]), [
     ['Aquarius', null], ['Origin', '3 Flag'], ['Origin', '5 Flag'], ['Empyrean', null], ['Fortress', null], ['Forbidden', null]]);
   assert.ok(ctf.find((m) => m.map === 'Fortress').off);
   assert.ok(ctf.find((m) => m.map === 'Forbidden').off);
-  assert.equal((await defaultPool()).length, 20);
+  const off = Object.entries(maps).flatMap(([mode, list]) => list.filter((m) => m.off).map((m) => `${mode}: ${m.map}`));
+  assert.deepEqual(off.sort(), [
+    'Capture the Flag: Forbidden', 'Capture the Flag: Fortress',
+    'King of the Hill: Interference', 'King of the Hill: Vacancy',
+    'Oddball: Vacancy', 'Slayer: Interference',
+    'Strongholds: Interference', 'Strongholds: Streets',
+  ]);
+  assert.equal((await defaultPool()).length, 20, 'default pool unchanged');
 });
 
 test('season format: BO7, one map/mode ban each, higher seed picks 1,3,5,7', async () => {

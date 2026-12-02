@@ -91,6 +91,8 @@ function choose(title, options) {
 
 function renderPoolPicker() {
   const pool = $('#pool');
+  // One row per mode: as many columns as the mode with the most maps.
+  pool.style.setProperty('--cols', Math.max(...Object.values(MAPS).map((m) => m.length)));
   pool.innerHTML = Object.entries(MAPS).map(([mode, maps]) => `
     <fieldset>
       <legend>${modeIcon(mode)} ${esc(mode)} <button type="button" class="toggle-all" data-mode="${esc(mode)}">toggle all</button></legend>
@@ -353,6 +355,7 @@ function renderBoard() {
 function renderColumns(renderCombo) {
   const byMode = {};
   for (const c of state.config.pool) (byMode[c.mode] ||= []).push(c);
+  $('#board').style.setProperty('--cols', Math.max(5, ...Object.values(byMode).map((m) => m.length)));
   return Object.entries(byMode).map(([mode, combos]) => `
     <div class="mode-col"><h4>${modeIcon(mode)}<span>${esc(mode)}</span></h4><div class="mode-maps">${combos.map(renderCombo).join('')}</div></div>`).join('');
 }

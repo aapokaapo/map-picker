@@ -5,8 +5,16 @@
 //   { map, off: true }  offered on Create Room but unticked by default
 // The room creator can still untick any combination when creating a room.
 module.exports = {
-  'King of the Hill': ['Streets', 'Solitude', 'Live Fire', 'Recharge', 'Lattice'],
-  'Strongholds': ['Recharge', 'Live Fire'],
+  'King of the Hill': [
+    'Streets', 'Solitude', 'Live Fire', 'Recharge', 'Lattice',
+    { map: 'Interference', off: true },
+    { map: 'Vacancy', off: true },
+  ],
+  'Strongholds': [
+    'Recharge', 'Live Fire',
+    { map: 'Streets', off: true },
+    { map: 'Interference', off: true },
+  ],
   'Capture the Flag': [
     'Aquarius',
     { map: 'Origin', variants: ['3 Flag', '5 Flag'] },
@@ -14,6 +22,12 @@ module.exports = {
     { map: 'Fortress', off: true },
     { map: 'Forbidden', off: true },
   ],
-  'Oddball': ['Streets', 'Live Fire', 'Recharge', 'Lattice'],
-  'Slayer': ['Live Fire', 'Recharge', 'Streets', 'Solitude', 'Origin'],
+  'Oddball': [
+    'Streets', 'Live Fire', 'Recharge', 'Lattice',
+    { map: 'Vacancy', off: true },
+  ],
+  'Slayer': [
+    'Live Fire', 'Recharge', 'Streets', 'Solitude', 'Origin',
+    { map: 'Interference', off: true },
+  ],
 };

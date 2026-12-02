@@ -29,13 +29,13 @@ Optional: "The same map can only be played once in the series" (off by default).
 ## Map pool
 The pool is set in `maps.js`. Current season:
 
-| Mode | Maps |
-|---|---|
-| King of the Hill | Streets, Solitude, Live Fire, Recharge, Lattice |
-| Strongholds | Recharge, Live Fire |
-| Capture the Flag | Aquarius, Origin 3 Flag, Origin 5 Flag, Empyrean, plus Fortress and Forbidden (unticked by default) |
-| Oddball | Streets, Live Fire, Recharge, Lattice |
-| Slayer | Live Fire, Recharge, Streets, Solitude, Origin |
+| Mode | Ticked by default | Available, unticked by default |
+|---|---|---|
+| King of the Hill | Streets, Solitude, Live Fire, Recharge, Lattice | Interference, Vacancy |
+| Strongholds | Recharge, Live Fire | Streets, Interference |
+| Capture the Flag | Aquarius, Origin 3 Flag, Origin 5 Flag, Empyrean | Fortress, Forbidden |
+| Oddball | Streets, Live Fire, Recharge, Lattice | Vacancy |
+| Slayer | Live Fire, Recharge, Streets, Solitude, Origin | Interference |
 
 ## Lost connection / rejoining
 - The room code is all a captain needs. The browser remembers each captain's seat. After a lost connection (bad network, phone sleeping, server restart) the page reconnects by itself. Opening the room link, or using **Join Room** with the room code, also puts the captain back in their seat.
