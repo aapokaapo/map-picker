@@ -35,8 +35,8 @@ The pool is set in `maps.js`. Current season:
 | Slayer | Live Fire, Recharge, Streets, Solitude, Origin |
 
 ## Lost connection / rejoining
-- **Same browser:** the captain's seat is saved in the browser. If the connection drops (bad network, phone sleeps, server restart), the page keeps reconnecting by itself. Reopening the room link also works.
-- **Another device or cleared browser:** each captain sees a personal **rejoin code** and a **Copy rejoin link** button in the room. Open the link, or use Join Room with the room code + rejoin code. Spectators never see these codes. After 20 wrong guesses, rejoin codes for that room are locked.
+- The room code is all a captain needs. The browser remembers each captain's seat. After a lost connection (bad network, phone sleeping, server restart) the page reconnects by itself. Opening the room link, or using **Join Room** with the room code, also puts the captain back in their seat.
+- Seats are tied to the browser. Once a room has two captains, anyone else who joins with the code becomes a **spectator**, including a captain on a different device or with cleared browser data. Nobody can take over a captain's seat.
 - The other captain sees **Disconnected**. If it's the disconnected captain's turn, the page says it's waiting for them. Nothing is decided for them, and the veto continues when they're back.
 
 Rooms are kept for **24 hours after the last activity** (`ROOM_TTL_HOURS`). They're saved to `data/rooms.json` (`DATA_FILE`), so a server restart doesn't lose them.

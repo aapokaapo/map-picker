@@ -147,12 +147,12 @@ $('#form-join').addEventListener('submit', async (e) => {
   const code = f.room.value.trim().toUpperCase();
   $('#join-error').textContent = '';
   try {
-    const rejoin = f.rejoin.value.trim();
-    const res = await api('join', { room: code, name: f.name.value, rejoin: rejoin || undefined, token: localStorage.getItem(tokenKey(code)) });
+    // A captain returning in the same browser sends their saved seat and gets it back.
+    const res = await api('join', { room: code, name: f.name.value, token: localStorage.getItem(tokenKey(code)) });
     saveSession(res.code, res.token);
     go(`/${res.code}`);
   } catch (err) {
-    if (err.status === 409) { // room full -> spectate (a returning captain uses the rejoin code instead)
+    if (err.status === 409) { // room already has two captains -> spectator
       saveSession(code, null);
       go(`/${code}?watch=1`);
       return;
@@ -279,7 +279,11 @@ function renderStatus() {
 function renderLobbyActions() {
   const el = $('#lobby-actions');
   const s = state;
-  if (s.phase !== 'lobby' || !s.you) { el.innerHTML = s.phase === 'lobby' && !s.you ? '<p class="muted">You are watching as a spectator.</p>' : ''; return; }
+  if (!s.you) {
+    el.innerHTML = '<p class="muted">This room already has both captains, so you are watching as a spectator.</p>';
+    return;
+  }
+  if (s.phase !== 'lobby') { el.innerHTML = ''; return; }
   const both = s.captains.home && s.captains.away;
   const ready = s.captains[s.you].ready;
   el.innerHTML = `<button id="btn-ready" class="btn big ${ready ? '' : 'ok'}" ${both ? '' : 'disabled'}>
@@ -368,27 +372,9 @@ function renderLogs() {
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
 }
 
-function renderRejoin() {
-  const el = $('#rejoin');
-  if (!state.rejoinCode) { el.innerHTML = ''; return; }
-  el.innerHTML = `
-    <div class="muted small">Your rejoin code</div>
-    <div class="rejoin-code">${esc(state.rejoinCode)}</div>
-    <button id="btn-copy-rejoin" class="btn small">Copy rejoin link</button>
-    <div class="muted small hint">Lost connection or switching device? Open the rejoin link,
-      or use Join Room with the room code and this rejoin code. Keep it to yourself.</div>`;
-  $('#btn-copy-rejoin').onclick = async () => {
-    const link = `${location.origin}/${state.code}?rejoin=${state.rejoinCode}`;
-    try { await navigator.clipboard.writeText(link); $('#btn-copy-rejoin').textContent = 'Copied!'; }
-    catch { prompt('Copy this link:', link); }
-    setTimeout(() => { const b = $('#btn-copy-rejoin'); if (b) b.textContent = 'Copy rejoin link'; }, 1500);
-  };
-}
-
 function renderRoom() {
   const s = state;
   $('#room-code').textContent = s.code;
-  renderRejoin();
   $('#series-info').innerHTML = `BO${s.config.bestOf} · ${s.config.bansPerTeam} ban(s) per team · `
     + `first ban: ${SIDE_LABEL[s.config.banStarter]} · first pick: ${SIDE_LABEL[s.config.pickStarter]}`
     + (s.config.noRepeatMaps ? ' · no repeat maps' : '');
@@ -417,13 +403,6 @@ function route() {
   if (location.pathname === '/join') { show('join'); return; }
   if (/^[A-Z0-9]{5}$/.test(code)) {
     const params = new URLSearchParams(location.search);
-    if (params.has('rejoin')) {
-      // Rejoin link: trade the personal code for this captain's seat, then clean the URL.
-      api('join', { room: code, rejoin: params.get('rejoin') })
-        .then((res) => { saveSession(res.code, res.token); history.replaceState(null, '', `/${res.code}`); route(); })
-        .catch((err) => { $('#form-join').room.value = code; show('join'); $('#join-error').textContent = err.message; });
-      return;
-    }
     const token = localStorage.getItem(tokenKey(code));
     const watching = params.has('watch');
     if (!token && !watching) {

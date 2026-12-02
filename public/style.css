@@ -177,7 +177,3 @@ dialog#choice::backdrop { background: rgba(0, 0, 0, .6); }
 .tag.offline { color: #ffc400; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #55616d; margin-right: 6px; vertical-align: 1px; }
 .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-.rejoin { max-width: 320px; }
-.rejoin-code { font-size: 20px; font-weight: 800; letter-spacing: .2em; margin: 2px 0 6px; }
-.rejoin .hint { margin-top: 6px; }
-.small-code { font-size: 16px; letter-spacing: .2em; }

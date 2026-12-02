@@ -2,8 +2,9 @@
 // Halo Infinite map veto server. No dependencies: Node's http module + Server-Sent Events.
 // Rooms live in memory, are saved to DATA_FILE so they survive a restart, and
 // expire after ROOM_TTL_HOURS (default 24) without activity or connected viewers.
-// A captain who loses connection keeps their seat: the browser remembers it, and
-// a personal rejoin code restores it from any device.
+// A captain who loses connection keeps their seat: the browser remembers it, so
+// opening the room link or entering the room code again returns them to it.
+// Anyone else joining a room that already has two captains becomes a spectator.
 
 const http = require('http');
 const fs = require('fs');
@@ -25,8 +26,6 @@ const ROOM_TTL_MS = (Number(process.env.ROOM_TTL_HOURS) || 24) * 60 * 60 * 1000;
 const DATA_FILE = process.env.DATA_FILE === undefined
   ? path.join(__dirname, 'data', 'rooms.json')
   : process.env.DATA_FILE; // set DATA_FILE= (empty) to keep rooms in memory only
-const REJOIN_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-const MAX_REJOIN_FAILURES = 20; // per room, then rejoin codes for that room are locked
 const BEST_OF = [3, 5, 7, 9];
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const SIDES = ['home', 'away'];
@@ -45,14 +44,8 @@ function newCode() {
 }
 
 const newToken = () => crypto.randomBytes(16).toString('hex');
-function newRejoinCode() {
-  let code = '';
-  for (let i = 0; i < 6; i++) code += REJOIN_ALPHABET[crypto.randomInt(REJOIN_ALPHABET.length)];
-  return code;
-}
 const newCaptain = (name, side) => ({
   token: newToken(),
-  rejoinCode: newRejoinCode(),
   name: cleanName(name, side === 'home' ? 'Home' : 'Away'),
   ready: false,
 });
@@ -117,7 +110,6 @@ function createRoom(body) {
     turn: null,
     bans: [],
     picks: [],
-    rejoinFailures: 0,
     clients: new Set(),
   };
   room.captains[side] = newCaptain(body.name, side);
@@ -129,20 +121,6 @@ function joinRoom(room, body) {
   const side = SIDES.find((s) => !room.captains[s]);
   if (!side) throw Object.assign(new Error('Room is full. Joining as a spectator.'), { status: 409 });
   room.captains[side] = newCaptain(body.name, side);
-  return { token: room.captains[side].token, side };
-}
-
-// Returning captain on any device: the personal rejoin code gives back the seat.
-function rejoinRoom(room, code) {
-  if (room.rejoinFailures >= MAX_REJOIN_FAILURES) {
-    throw Object.assign(new Error('Too many wrong rejoin codes for this room.'), { status: 429 });
-  }
-  const wanted = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const side = SIDES.find((s) => room.captains[s] && room.captains[s].rejoinCode === wanted);
-  if (!side) {
-    room.rejoinFailures++;
-    throw Object.assign(new Error('Wrong rejoin code.'), { status: 403 });
-  }
   return { token: room.captains[side].token, side };
 }
 
@@ -225,7 +203,6 @@ function publicState(room, you) {
   return {
     code: room.code,
     you, // 'home' | 'away' | null (spectator)
-    rejoinCode: you ? room.captains[you].rejoinCode : null, // only ever sent to that captain
     config: room.config,
     captains: { home: cap('home'), away: cap('away') },
     phase: room.phase,
@@ -252,8 +229,9 @@ function serialize() {
 
 function restore(list) {
   for (const r of list || []) {
-    for (const s of SIDES) if (r.captains[s] && !r.captains[s].rejoinCode) r.captains[s].rejoinCode = newRejoinCode();
-    rooms.set(r.code, { rejoinFailures: 0, ...r, clients: new Set() });
+    for (const s of SIDES) if (r.captains[s]) delete r.captains[s].rejoinCode; // from older saves
+    delete r.rejoinFailures;
+    rooms.set(r.code, { ...r, clients: new Set() });
   }
 }
 
@@ -376,11 +354,8 @@ async function handleApi(req, res, url) {
 
   if (route === 'join') {
     const existing = sideForToken(room, body.token);
+    // Same browser coming back (it sends its saved seat token): give the seat back.
     if (existing) return sendJson(res, 200, { code: room.code, token: body.token, side: existing });
-    if (body.rejoin) {
-      const { token, side } = rejoinRoom(room, body.rejoin);
-      return sendJson(res, 200, { code: room.code, token, side });
-    }
     const { token, side } = joinRoom(room, body);
     broadcast(room);
     return sendJson(res, 200, { code: room.code, token, side });

@@ -163,50 +163,40 @@ async function listen(code, token) {
   return { close: () => ctrl.abort(), until, last: () => states[states.length - 1] };
 }
 
-test('reconnect: online status, rejoin code from another device, seat kept', async () => {
+test('reconnect: same browser gets its seat back with the room code; extra people are spectators', async () => {
   const pool = await defaultPool();
   const { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, banStarter: 'away', pool });
 
   const h = await listen(code, home);
   const a = await listen(code, away);
-  let s = await h.until((x) => x.captains.away.online && x.captains.home.online);
-  assert.match(s.rejoinCode, /^[A-Z0-9]{6}$/);
-  const homeRejoin = s.rejoinCode;
-  const awayRejoin = (await a.until(() => true)).rejoinCode;
-  assert.notEqual(homeRejoin, awayRejoin);
-
-  // Spectators never see rejoin codes.
-  const spec = await snapshot(code, null);
-  assert.equal(spec.rejoinCode, null);
-  assert.ok(!JSON.stringify(spec).includes(homeRejoin));
+  await h.until((x) => x.captains.away.online && x.captains.home.online);
 
   // Away drops: home sees it offline.
   a.close();
   await h.until((x) => !x.captains.away.online);
 
-  // Away comes back on a new device with the rejoin code (lower-case, with a typo-space).
-  const r = await post('join', { room: code, rejoin: ` ${awayRejoin.toLowerCase()}` });
+  // Away comes back in the same browser: Join Room with the room code sends the saved seat.
+  const r = await post('join', { room: code.toLowerCase(), token: away });
   assert.equal(r.status, 200);
   assert.equal(r.data.side, 'away');
   assert.equal(r.data.token, away);
-  const a2 = await listen(code, r.data.token);
-  await h.until((x) => x.captains.away.online);
+  const a2 = await listen(code, away);
+  const back = await h.until((x) => x.captains.away.online);
+  assert.equal(back.captains.away.name, 'Bravo');
 
-  // Wrong code is refused and does not give a seat.
-  assert.equal((await post('join', { room: code, rejoin: 'ZZZZZZ' })).status, 403);
+  // Someone else with the room code (no saved seat, or a made-up one) only gets to watch.
+  assert.equal((await post('join', { room: code, name: 'Sneaky' })).status, 409);
+  assert.equal((await post('join', { room: code, name: 'Sneaky', token: 'f'.repeat(32) })).status, 409);
+  const spec = await snapshot(code, null);
+  assert.equal(spec.you, null);
+  assert.equal(spec.captains.away.name, 'Bravo');
+  assert.equal(spec.captains.home.name, 'Alpha');
+  assert.ok(!JSON.stringify(spec).includes('rejoin'));
+  assert.equal((await post('ban', { room: code, token: null, combo: pool[0] })).status, 403);
 
-  // Away can act with the restored seat (away bans first in this room).
-  s = await snapshot(code, home);
-  assert.equal(s.phase, 'ban');
-  assert.equal((await post('ban', { room: code, token: r.data.token, combo: pool[0] })).status, 200);
+  // The returning captain can act with the seat.
+  assert.equal((await post('ban', { room: code, token: away, combo: pool[0] })).status, 200);
   h.close(); a2.close();
-});
-
-test('rejoin codes lock after repeated wrong guesses', async () => {
-  const pool = await defaultPool();
-  const { code } = await readyRoom({ bestOf: 3, bansPerTeam: 0, pool });
-  for (let i = 0; i < 20; i++) assert.equal((await post('join', { room: code, rejoin: 'AAAAAA' })).status, 403);
-  assert.equal((await post('join', { room: code, rejoin: 'AAAAAA' })).status, 429);
 });
 
 test('rooms survive a server restart (save + restore) and the timeout is generous', async () => {
