@@ -61,7 +61,7 @@ function maxPicks(combos, noRepeatMaps) {
 }
 
 function createRoom(body) {
-  const bestOf = Number(body.bestOf);
+  const bestOf = body.bestOf === undefined ? 7 : Number(body.bestOf); // BO7 by default
   if (!BEST_OF.includes(bestOf)) throw new Error('Best-of must be 3, 5, 7 or 9.');
   const bansPerTeam = Number(body.bansPerTeam);
   if (!Number.isInteger(bansPerTeam) || bansPerTeam < 0 || bansPerTeam > 10) {

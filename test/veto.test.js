@@ -111,6 +111,9 @@ test('random pick of Origin CTF also picks a variant', async () => {
 test('rejects bad configs and impossible bans', async () => {
   const pool = await defaultPool();
   assert.equal((await post('create', { bestOf: 4, bansPerTeam: 0, pool })).status, 400);
+  // Series length defaults to BO7.
+  const d = await post('create', { bansPerTeam: 1, pool });
+  assert.equal((await snapshot(d.data.code, d.data.token)).config.bestOf, 7);
   assert.equal((await post('join', { room: 'ZZZZZ' })).status, 404);
   // Unknown combos are dropped: Fortress is not a Slayer map.
   const small = [{ mode: 'Slayer', map: 'Fortress' }, { mode: 'Slayer', map: 'Recharge' }, { mode: 'Oddball', map: 'Lattice' }, { mode: 'Strongholds', map: 'Live Fire' }];
