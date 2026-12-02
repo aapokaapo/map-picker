@@ -128,8 +128,9 @@ input, select {
 .mode-icon { width: 26px; height: 26px; }
 .pool legend { display: flex; align-items: center; gap: 6px; }
 .pool label.pool-item { gap: 6px; margin: 6px 0; cursor: pointer; }
-.pool-item .map-img, .pool-item .map-fallback { width: 100%; max-width: 240px; }
-.pool-item input:not(:checked) + * { filter: grayscale(1) brightness(.4); }
+.pool-item .tile { flex: 1; min-width: 0; max-width: 240px; }
+.pool-item .map-img, .pool-item .map-fallback { width: 100%; }
+.pool-item input:not(:checked) + * { filter: grayscale(1) brightness(.8); opacity: .45; }
 
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .log { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 12px 12px 36px; min-height: 60px; margin: 0; }

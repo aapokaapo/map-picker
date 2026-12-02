@@ -41,3 +41,12 @@ Rooms are kept in server memory and removed after 6 hours of inactivity. Restart
 - Mode icons: `public/img/modes/<mode>.png` (e.g. `capture-the-flag.png`, white on a transparent background).
 
 Maps without an image (currently Fortress, Forbidden and Lattice) are shown as a generated banner with the map name. Add the file and restart the server.
+
+### Making a new map banner
+`tools/make-banner.py` turns any screenshot into a banner that matches the others: 535×157, slanted edges, dark bar and the name in Exo 2 Light (SIL OFL, `tools/fonts/`).
+
+```bash
+pip install pillow
+python3 tools/make-banner.py lattice-screenshot.jpg "Lattice"            # writes public/img/maps/lattice.png
+python3 tools/make-banner.py shot.png "Fortress" --focus 0.3              # crop a bit higher up
+```
