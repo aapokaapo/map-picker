@@ -137,6 +137,19 @@ test('random pick never repeats a map/mode combination already picked (incl. the
     assert.equal(s.phase, 'done');
     assert.equal(new Set(s.picks.map((p) => `${p.mode}|${p.map}`)).size, 3, JSON.stringify(s.picks));
   }
+  // Origin CTF counts as ONE option: with Origin 3/5 Flag + Recharge Slayer + Lattice Oddball,
+  // the first random pick lands on Origin about 1/3 of the time (not 1/2), and both variants occur.
+  const counts = { origin: 0, '3 Flag': 0, '5 Flag': 0 };
+  const N = 300;
+  for (let run = 0; run < N; run++) {
+    const { code, home } = await readyRoom({ bestOf: 1 + 2, bansPerTeam: 0, pool });
+    await post('random', { room: code, token: home });
+    const p = (await snapshot(code, home)).picks[0];
+    if (p.map === 'Origin') { counts.origin++; counts[p.variant]++; }
+  }
+  assert.ok(counts.origin > N * 0.22 && counts.origin < N * 0.45, `Origin picked ${counts.origin}/${N}`);
+  assert.ok(counts['3 Flag'] > 0 && counts['5 Flag'] > 0, JSON.stringify(counts));
+
   // Full season pool: 7 random picks, all different combinations.
   const big = await defaultPool();
   for (let run = 0; run < 10; run++) {

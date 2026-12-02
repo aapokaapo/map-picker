@@ -21,6 +21,7 @@ npm test           # run a full veto through the API
    - **Random Pick** picks one at random from the combinations still available.
    - Origin CTF is offered as two options, **Origin 3 Flag** and **Origin 5 Flag**, on Create Room and the pick board. Banning or picking either one removes the other too.
    - Random Pick only chooses from what's still available, so it never repeats a map/mode already picked in the series (including the other Origin CTF option).
+   - Every map/mode counts as one option for Random Pick. Origin CTF is one option, not two; once it's chosen, 3 Flag or 5 Flag is picked at random.
 6. **Copy series** (under Series) copies the result as text ready to paste into Discord: the teams, the bans, and each game's mode, map and who picked it.
 
 Optional: "The same map can only be played once in the series" (off by default). The server refuses a ban that would leave too few combinations to finish the series.

@@ -184,9 +184,18 @@ function pick(room, side, combo, random) {
   if (room.turn !== side) throw new Error('Not your turn.');
   let c;
   if (random) {
-    // Only combos not yet banned or picked in this series (any variant).
-    const options = available(room);
-    c = options[crypto.randomInt(options.length)];
+    // Only combos not yet banned or picked in this series. Each map + mode counts as
+    // one option (Origin CTF once, not once per variant); the variant is drawn second.
+    const groups = new Map();
+    for (const x of available(room)) {
+      if (!groups.has(groupKey(x))) groups.set(groupKey(x), []);
+      groups.get(groupKey(x)).push(x);
+    }
+    const options = [...groups.values()];
+    if (options.length) {
+      const variants = options[crypto.randomInt(options.length)];
+      c = variants[crypto.randomInt(variants.length)];
+    }
   } else {
     c = findAvailable(room, combo);
   }
