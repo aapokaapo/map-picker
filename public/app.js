@@ -57,6 +57,12 @@ function mapArt(map) {
 // Origin CTF is offered as two entries: "Origin 3 Flag" and "Origin 5 Flag".
 const variantTag = (c) => (c.variant ? `<span class="variant-tag">${esc(c.variant)}</span>` : '');
 const mapName = (c) => (c.variant ? `${c.map} ${c.variant}` : c.map);
+// A ban covers every variant of the map + mode: "Origin 3 Flag + 5 Flag".
+const banName = (b) => {
+  if (!b.variant) return b.map;
+  const variants = state.config.pool.filter((c) => c.mode === b.mode && c.map === b.map && c.variant).map((c) => c.variant);
+  return `${b.map} ${(variants.length ? variants : [b.variant]).join(' + ')}`;
+};
 const comboKey = (c) => `${c.mode}|${c.map}|${c.variant || ''}`;
 const groupKey = (c) => `${c.mode}|${c.map}`;
 const gameLabel = (p) => `${p.mode}${p.variant ? ` · ${p.variant}` : ''}`;
@@ -317,7 +323,8 @@ function renderBoard() {
     return;
   }
   const key = comboKey;
-  const banOf = (c) => s.bans.find((b) => comboKey(b) === comboKey(c));
+  // Banning either Origin CTF tile bans both: match on map + mode.
+  const banOf = (c) => s.bans.find((b) => groupKey(b) === groupKey(c));
   const picks = new Map(s.picks.map((p, i) => [key(p), { ...p, game: i + 1 }]));
   // Why a combo is unavailable: its other variant was banned/picked, or the map was played.
   const blockedBy = (c) => {
@@ -364,7 +371,7 @@ $('#board').addEventListener('click', async (e) => {
 function renderLogs() {
   const s = state;
   $('#ban-list').innerHTML = s.bans.map((b) =>
-    `<li>${modeIcon(b.mode, 'log-icon')}<span class="who ${b.side}">${esc(SIDE_LABEL[b.side])}</span> banned <b>${esc(mapName(b))}</b> <span class="mode">${esc(b.mode)}</span></li>`
+    `<li>${modeIcon(b.mode, 'log-icon')}<span class="who ${b.side}">${esc(SIDE_LABEL[b.side])}</span> banned <b>${esc(banName(b))}</b> <span class="mode">${esc(b.mode)}</span></li>`
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
   $('#pick-list').innerHTML = s.picks.map((p, i) =>
     `<li class="game">
@@ -384,7 +391,7 @@ function seriesText() {
   const team = (side) => (s.captains[side] ? s.captains[side].name : SIDE_LABEL[side]);
   const lines = [`**${team('home')} vs ${team('away')}** · BO${s.config.bestOf} · room ${s.code}`];
   if (s.bans.length) {
-    lines.push(`Bans: ${s.bans.map((b) => `~~${b.mode} – ${mapName(b)}~~ (${team(b.side)})`).join(', ')}`);
+    lines.push(`Bans: ${s.bans.map((b) => `~~${b.mode} – ${banName(b)}~~ (${team(b.side)})`).join(', ')}`);
   }
   s.picks.forEach((p, i) => {
     lines.push(`Game ${i + 1}: **${p.mode} – ${mapName(p)}** · ${team(p.side)} pick${p.random ? ' 🎲' : ''}`);
