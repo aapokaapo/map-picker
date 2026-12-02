@@ -6,7 +6,16 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const MAP_POOL = require('./maps');
+// Normalize maps.js into { mode: [{ map, variants? }] }.
+const MAP_POOL = {};
+for (const [mode, maps] of Object.entries(require('./maps'))) {
+  MAP_POOL[mode] = maps.map((m) => (typeof m === 'string' ? { map: m } : {
+    map: m.map,
+    ...(m.variants ? { variants: m.variants } : {}),
+    ...(m.off ? { off: true } : {}),
+  }));
+}
+const poolEntry = (mode, map) => (MAP_POOL[mode] || []).find((m) => m.map === map) || null;
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
@@ -32,9 +41,9 @@ const comboKey = (c) => `${c.mode}|${c.map}`;
 const cleanName = (s, fallback) => String(s || '').trim().slice(0, 32) || fallback;
 
 function isValidCombo(c) {
-  return c && typeof c.map === 'string' && typeof c.mode === 'string' &&
-    Array.isArray(MAP_POOL[c.mode]) && MAP_POOL[c.mode].includes(c.map);
+  return c && typeof c.map === 'string' && typeof c.mode === 'string' && !!poolEntry(c.mode, c.map);
 }
+
 
 // Combos still pickable: in pool, not banned, not picked, and (optionally) map not already played.
 function available(room) {
@@ -61,14 +70,15 @@ function createRoom(body) {
   const side = SIDES.includes(body.side) ? body.side : 'home';
   const banStarter = SIDES.includes(body.banStarter) ? body.banStarter : 'home';
   const pickStarter = SIDES.includes(body.pickStarter) ? body.pickStarter : banStarter;
-  const noRepeatMaps = body.noRepeatMaps !== false;
+  const noRepeatMaps = body.noRepeatMaps === true;
 
   const seen = new Set();
   const pool = [];
   for (const c of Array.isArray(body.pool) ? body.pool : []) {
     if (!isValidCombo(c) || seen.has(comboKey(c))) continue;
     seen.add(comboKey(c));
-    pool.push({ map: c.map, mode: c.mode });
+    const entry = poolEntry(c.mode, c.map);
+    pool.push(entry.variants ? { map: c.map, mode: c.mode, variants: entry.variants } : { map: c.map, mode: c.mode });
   }
   if (maxPicks(pool, noRepeatMaps) < bestOf) {
     throw new Error(noRepeatMaps
@@ -145,17 +155,18 @@ function ban(room, side, combo) {
   if (room.turn !== side) throw new Error('Not your turn.');
   const c = findAvailable(room, combo);
   if (!c) throw new Error('That combination is not available.');
+  const entry = { side, map: c.map, mode: c.mode };
   // Never allow a ban that makes the series impossible to complete.
   const remaining = available(room).filter((x) => comboKey(x) !== comboKey(c));
   if (maxPicks(remaining, room.config.noRepeatMaps) < room.config.bestOf) {
     throw new Error('Banning that would leave too few maps to finish the series.');
   }
-  room.bans.push({ side, map: c.map, mode: c.mode });
+  room.bans.push(entry);
   if (room.bans.length >= room.config.bansPerTeam * 2) startPicks(room);
   else room.turn = other(side);
 }
 
-function pick(room, side, combo, random) {
+function pick(room, side, combo, variant, random) {
   if (room.phase !== 'pick') throw new Error('Not in the pick phase.');
   if (room.turn !== side) throw new Error('Not your turn.');
   let c;
@@ -166,7 +177,12 @@ function pick(room, side, combo, random) {
     c = findAvailable(room, combo);
   }
   if (!c) throw new Error('That combination is not available.');
-  room.picks.push({ side, map: c.map, mode: c.mode, random: !!random });
+  let chosen = null;
+  if (c.variants) {
+    chosen = random ? c.variants[crypto.randomInt(c.variants.length)] : variant;
+    if (!c.variants.includes(chosen)) throw new Error(`Choose one of: ${c.variants.join(', ')}.`);
+  }
+  room.picks.push({ side, map: c.map, mode: c.mode, variant: chosen, random: !!random });
   room.turn = other(side);
   checkFinished(room);
 }
@@ -223,7 +239,7 @@ function imageUrl(kind, name) {
 const IMAGES = { maps: {}, modes: {} };
 for (const [mode, maps] of Object.entries(MAP_POOL)) {
   IMAGES.modes[mode] = imageUrl('modes', mode);
-  for (const map of maps) IMAGES.maps[map] = imageUrl('maps', map);
+  for (const { map } of maps) IMAGES.maps[map] = imageUrl('maps', map);
 }
 
 const STATIC = {
@@ -283,8 +299,8 @@ async function handleApi(req, res, url) {
 
   if (route === 'ready') setReady(room, side, body.ready);
   else if (route === 'ban') ban(room, side, body.combo);
-  else if (route === 'pick') pick(room, side, body.combo, false);
-  else if (route === 'random') pick(room, side, null, true);
+  else if (route === 'pick') pick(room, side, body.combo, body.variant, false);
+  else if (route === 'random') pick(room, side, null, null, true);
   else return sendJson(res, 404, { error: 'Unknown endpoint.' });
 
   broadcast(room);

@@ -23,88 +23,110 @@ async function snapshot(code, token) {
   return JSON.parse(buf.slice(buf.indexOf('data: ') + 6, buf.indexOf('\n\n')));
 }
 
-const pool = [
-  ['Slayer', 'Aquarius'], ['Slayer', 'Live Fire'], ['Slayer', 'Recharge'],
-  ['Capture the Flag', 'Fortress'], ['Capture the Flag', 'Aquarius'],
-  ['Oddball', 'Streets'], ['Oddball', 'Lattice'], ['Strongholds', 'Solitude'],
-].map(([mode, map]) => ({ mode, map }));
+// The pool exactly as Create Room ticks it by default.
+async function defaultPool() {
+  const { maps } = await (await fetch(`${base}/api/maps`)).json();
+  return Object.entries(maps).flatMap(([mode, list]) => list.filter((m) => !m.off).map((m) => ({ mode, map: m.map })));
+}
 
-test('full BO3 veto: create, join, ready, bans, picks, random pick', async () => {
-  const c = await post('create', { name: 'Alpha', side: 'home', bestOf: 3, bansPerTeam: 2, banStarter: 'away', pickStarter: 'home', pool });
-  assert.equal(c.status, 200);
-  assert.match(c.data.code, /^[A-Z0-9]{5}$/);
-  const home = c.data.token, code = c.data.code;
-
-  const j = await post('join', { room: code.toLowerCase(), name: 'Bravo' });
+async function readyRoom(config) {
+  const c = await post('create', { name: 'Alpha', side: 'home', ...config });
+  assert.equal(c.status, 200, c.data.error);
+  const j = await post('join', { room: c.data.code.toLowerCase(), name: 'Bravo' });
   assert.equal(j.data.side, 'away');
-  const away = j.data.token;
+  await post('ready', { room: c.data.code, token: c.data.token, ready: true });
+  await post('ready', { room: c.data.code, token: j.data.token, ready: true });
+  return { code: c.data.code, home: c.data.token, away: j.data.token };
+}
 
-  // Room full -> 409
-  assert.equal((await post('join', { room: code, name: 'X' })).status, 409);
+test('map list: season pool, Fortress/Forbidden off by default, Origin CTF has variants', async () => {
+  const { maps } = await (await fetch(`${base}/api/maps`)).json();
+  const ctf = maps['Capture the Flag'];
+  assert.deepEqual(ctf.find((m) => m.map === 'Origin').variants, ['5 Flag', '3 Flag']);
+  assert.ok(ctf.find((m) => m.map === 'Fortress').off);
+  assert.ok(ctf.find((m) => m.map === 'Forbidden').off);
+  assert.equal((await defaultPool()).length, 19);
+});
 
-  await post('ready', { room: code, token: home, ready: true });
+test('season format: BO7, one map/mode ban each, higher seed picks 1,3,5,7', async () => {
+  const pool = await defaultPool();
+  const { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, banStarter: 'away', pickStarter: 'home', pool });
+
   let s = await snapshot(code, home);
-  assert.equal(s.phase, 'lobby');
-  await post('ready', { room: code, token: away, ready: true });
-  s = await snapshot(code, home);
   assert.equal(s.phase, 'ban');
   assert.equal(s.turn, 'away');
-
-  // Wrong turn rejected
-  assert.equal((await post('ban', { room: code, token: home, combo: pool[0] })).status, 400);
-  // Spectator / bad token rejected
+  assert.equal((await post('ban', { room: code, token: home, combo: pool[0] })).status, 400, 'not your turn');
   assert.equal((await post('ban', { room: code, token: 'nope', combo: pool[0] })).status, 403);
 
-  await post('ban', { room: code, token: away, combo: pool[0] });
-  // Cannot ban already banned
-  assert.equal((await post('ban', { room: code, token: home, combo: pool[0] })).status, 400);
-  await post('ban', { room: code, token: home, combo: pool[3] });
-  await post('ban', { room: code, token: away, combo: pool[5] });
-  await post('ban', { room: code, token: home, combo: pool[7] });
+  // Ban only the map/mode combination, not the whole map.
+  assert.equal((await post('ban', { room: code, token: away, combo: { mode: 'Slayer', map: 'Streets' } })).status, 200);
+  assert.equal((await post('ban', { room: code, token: home, combo: { mode: 'Slayer', map: 'Streets' } })).status, 400, 'already banned');
+  assert.equal((await post('ban', { room: code, token: home, combo: { mode: 'Capture the Flag', map: 'Aquarius' } })).status, 200);
 
   s = await snapshot(code, away);
   assert.equal(s.phase, 'pick');
   assert.equal(s.turn, 'home');
-  assert.equal(s.bans.length, 4);
-
-  await post('pick', { room: code, token: home, combo: pool[1] }); // Slayer Live Fire
-  s = await snapshot(code, away);
-  // No-repeat: Aquarius CTF still available, Live Fire gone; banned ones gone
+  assert.deepEqual(s.bans.map((b) => [b.side, b.mode, b.map]), [['away', 'Slayer', 'Streets'], ['home', 'Capture the Flag', 'Aquarius']]);
   const keys = s.available.map((x) => `${x.mode}|${x.map}`);
-  assert.ok(!keys.includes('Slayer|Live Fire'));
-  assert.ok(!keys.includes('Slayer|Aquarius'));
-  assert.ok(keys.includes('Capture the Flag|Aquarius'));
+  assert.ok(!keys.includes('Slayer|Streets'));
+  assert.ok(keys.includes('King of the Hill|Streets'), 'same map in another mode stays available');
+  assert.equal(s.available.length, 17);
 
-  const r = await post('random', { room: code, token: away });
-  assert.equal(r.status, 200);
-  await post('random', { room: code, token: home });
+  // Banned combo cannot be picked.
+  assert.equal((await post('pick', { room: code, token: home, combo: { mode: 'Slayer', map: 'Streets' } })).status, 400);
+  // Origin CTF needs a variant.
+  const origin = { mode: 'Capture the Flag', map: 'Origin' };
+  assert.equal((await post('pick', { room: code, token: home, combo: origin })).status, 400);
+  assert.equal((await post('pick', { room: code, token: home, combo: origin, variant: '4 Flag' })).status, 400);
+  assert.equal((await post('pick', { room: code, token: home, combo: origin, variant: '3 Flag' })).status, 200); // G1 home
+
+  assert.equal((await post('pick', { room: code, token: away, combo: { mode: 'King of the Hill', map: 'Streets' } })).status, 200); // G2
+  assert.equal((await post('pick', { room: code, token: home, combo: { mode: 'Slayer', map: 'Origin' } })).status, 200, 'same map, other mode'); // G3
+  for (const token of [away, home, away, home]) { // G4-G7
+    assert.equal((await post('random', { room: code, token })).status, 200);
+  }
+  assert.equal((await post('random', { room: code, token: away })).status, 400, 'series over');
 
   s = await snapshot(code, null);
   assert.equal(s.you, null);
   assert.equal(s.phase, 'done');
-  assert.equal(s.picks.length, 3);
-  assert.deepEqual(s.picks.map((p) => p.side), ['home', 'away', 'home']);
-  assert.ok(s.picks[1].random && s.picks[2].random);
-  assert.equal(new Set(s.picks.map((p) => p.map)).size, 3);
+  assert.equal(s.picks.length, 7);
+  assert.deepEqual(s.picks.map((p) => p.side), ['home', 'away', 'home', 'away', 'home', 'away', 'home']);
+  assert.equal(s.picks[0].variant, '3 Flag');
+  assert.equal(s.picks[1].variant, null);
+  assert.equal(new Set(s.picks.map((p) => `${p.mode}|${p.map}`)).size, 7, 'no combination twice');
+  for (const p of s.picks) assert.ok(!(p.mode === 'Slayer' && p.map === 'Streets'));
   assert.ok(!JSON.stringify(s).includes(home), 'tokens must not leak');
 });
 
-test('rejects bad configs and impossible bans', async () => {
-  assert.equal((await post('create', { bestOf: 4, bansPerTeam: 0, pool })).status, 400);
-  // 8 combos - 6 bans < 3
-  assert.equal((await post('create', { bestOf: 3, bansPerTeam: 3, pool })).status, 400);
-  // Only 2 distinct maps with no-repeat for a BO3
-  const tiny = [{ mode: 'Slayer', map: 'Aquarius' }, { mode: 'Capture the Flag', map: 'Aquarius' }, { mode: 'Slayer', map: 'Recharge' }];
-  assert.equal((await post('create', { bestOf: 3, bansPerTeam: 0, pool: tiny })).status, 400);
-  assert.equal((await post('join', { room: 'ZZZZZ' })).status, 404);
+test('random pick of Origin CTF also picks a variant', async () => {
+  const pool = [{ mode: 'Capture the Flag', map: 'Origin' }, { mode: 'Slayer', map: 'Recharge' }, { mode: 'Oddball', map: 'Lattice' }];
+  const { code, home, away } = await readyRoom({ bestOf: 3, bansPerTeam: 0, pool });
+  for (const token of [home, away, home]) await post('random', { room: code, token });
+  const s = await snapshot(code, home);
+  const origin = s.picks.find((p) => p.map === 'Origin');
+  assert.ok(['5 Flag', '3 Flag'].includes(origin.variant));
+});
 
-  // Ban that would leave too few distinct maps is refused
-  const p = [['Slayer', 'Aquarius'], ['Capture the Flag', 'Aquarius'], ['Slayer', 'Recharge'], ['Oddball', 'Streets'], ['Oddball', 'Lattice']].map(([mode, map]) => ({ mode, map }));
-  const c = await post('create', { bestOf: 3, bansPerTeam: 1, banStarter: 'home', pool: p });
-  const j = await post('join', { room: c.data.code });
-  await post('ready', { room: c.data.code, token: c.data.token, ready: true });
-  await post('ready', { room: c.data.code, token: j.data.token, ready: true });
-  assert.equal((await post('ban', { room: c.data.code, token: c.data.token, combo: p[2] })).status, 200); // Recharge out -> 3 maps left
-  assert.equal((await post('ban', { room: c.data.code, token: j.data.token, combo: p[3] })).status, 400); // would leave 2
-  assert.equal((await post('ban', { room: c.data.code, token: j.data.token, combo: p[0] })).status, 200); // Aquarius still via CTF
+test('rejects bad configs and impossible bans', async () => {
+  const pool = await defaultPool();
+  assert.equal((await post('create', { bestOf: 4, bansPerTeam: 0, pool })).status, 400);
+  assert.equal((await post('join', { room: 'ZZZZZ' })).status, 404);
+  // Unknown combos are dropped: Fortress is not a Slayer map.
+  const small = [{ mode: 'Slayer', map: 'Fortress' }, { mode: 'Slayer', map: 'Recharge' }, { mode: 'Oddball', map: 'Lattice' }, { mode: 'Strongholds', map: 'Live Fire' }];
+  assert.equal((await post('create', { bestOf: 3, bansPerTeam: 1, pool: small })).status, 400, '3 combos - 2 bans < 3');
+  // No-repeat option needs enough different maps.
+  const tiny = [{ mode: 'Slayer', map: 'Recharge' }, { mode: 'Strongholds', map: 'Recharge' }, { mode: 'Oddball', map: 'Lattice' }];
+  assert.equal((await post('create', { bestOf: 3, bansPerTeam: 0, noRepeatMaps: true, pool: tiny })).status, 400);
+  // Room full -> 409 (spectator)
+  const r = await readyRoom({ bestOf: 3, bansPerTeam: 1, pool });
+  assert.equal((await post('join', { room: r.code })).status, 409);
+
+  // A ban that would make the series impossible is refused.
+  const p = [['Slayer', 'Recharge'], ['Strongholds', 'Recharge'], ['Oddball', 'Lattice'], ['King of the Hill', 'Streets'], ['Slayer', 'Origin']]
+    .map(([mode, map]) => ({ mode, map }));
+  const g = await readyRoom({ bestOf: 3, bansPerTeam: 1, banStarter: 'home', noRepeatMaps: true, pool: p });
+  assert.equal((await post('ban', { room: g.code, token: g.home, combo: p[2] })).status, 200); // Lattice out: 3 maps left
+  assert.equal((await post('ban', { room: g.code, token: g.away, combo: p[3] })).status, 400); // would leave 2 maps
+  assert.equal((await post('ban', { room: g.code, token: g.away, combo: p[0] })).status, 200); // Recharge still via Strongholds
 });

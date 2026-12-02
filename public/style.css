@@ -151,3 +151,19 @@ input, select {
   .columns { grid-template-columns: 1fr; }
   .room-code { font-size: 34px; }
 }
+
+/* Variant tag (e.g. Origin CTF: 5 Flag / 3 Flag) */
+.combo, .tile { position: relative; display: block; }
+.variant-tag {
+  position: absolute; right: 6%; top: 8%; padding: 1px 6px; border-radius: 3px;
+  background: rgba(4, 18, 27, .85); border: 1px solid var(--accent); color: var(--accent);
+  font-size: 11px; font-weight: 700; letter-spacing: .04em;
+}
+
+dialog#choice {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 10px; padding: 20px 24px; min-width: 320px;
+}
+dialog#choice::backdrop { background: rgba(0, 0, 0, .6); }
+#choice-title { font-size: 17px; font-weight: 700; margin: 0 0 16px; }
+.choice-buttons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }

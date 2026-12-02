@@ -8,15 +8,31 @@ npm test           # run a full veto through the API
 ```
 
 ## How it works
-1. **Create Room**: the captain enters a team name, picks Home or Away, and chooses the series length (BO3/5/7/9), the number of bans per team, who starts bans (Home/Away), who starts picks (Home/Away) and the map pool for each mode.
+1. **Create Room**: the captain enters a team name and picks Home or Away. Then they choose:
+   - series length (BO3/5/7/9, default BO7)
+   - bans per team (default 1)
+   - who bans first
+   - who picks first (the higher seed, who picks games 1, 3, 5 and 7 in a BO7)
+   - which map/mode combinations are in the pool
 2. The page shows a 5-character **room code** and an invite link (`/CODE`).
 3. **Join Room**: the other captain joins with the code. Anyone who joins after both seats are taken becomes a spectator.
-4. Once both captains press **Ready**, the **ban phase** starts: captains take turns banning map+mode combinations.
-5. In the **pick phase**, captains take turns picking map+mode combinations until the series has enough games. **Random Pick** picks one at random from the combinations still available.
+4. Once both captains press **Ready**, the **ban phase** starts. Captains take turns banning one **map/mode combination** each (e.g. Streets Slayer). The same map stays available in its other modes.
+5. In the **pick phase**, captains take turns picking map/mode combinations until the series has enough games. A combination can only be played once.
+   - **Random Pick** picks one at random from the combinations still available.
+   - Origin CTF asks the picker to choose **5 Flag or 3 Flag**. A Random Pick also picks the variant at random.
 
-Optional: "The same map can only be played once in the series" (on by default). The server refuses a ban that would leave too few maps to finish the series.
+Optional: "The same map can only be played once in the series" (off by default). The server refuses a ban that would leave too few combinations to finish the series.
 
-The map list is in `maps.js`. Update it to match the current competitive rotation.
+## Map pool
+The pool is set in `maps.js`. Current season:
+
+| Mode | Maps |
+|---|---|
+| King of the Hill | Streets, Solitude, Live Fire, Recharge, Lattice |
+| Strongholds | Recharge, Live Fire |
+| Capture the Flag | Aquarius, Origin (5 or 3 Flag), Empyrean, plus Fortress and Forbidden (unticked by default) |
+| Oddball | Streets, Live Fire, Recharge, Lattice |
+| Slayer | Live Fire, Recharge, Streets, Solitude, Origin |
 
 Rooms are kept in server memory and removed after 6 hours of inactivity. Restarting the server deletes all rooms.
 

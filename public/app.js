@@ -54,6 +54,28 @@ function mapArt(map) {
     : `<span class="map-fallback"><span>${esc(map)}</span></span>`;
 }
 
+const variantTag = (c) => (c.variants ? `<span class="variant-tag">${c.variants.map(esc).join(' / ')}</span>` : '');
+const gameLabel = (p) => `${p.mode}${p.variant ? ` · ${p.variant}` : ''}`;
+
+// Modal with one button per option; resolves to the chosen option or null.
+function choose(title, options) {
+  const dlg = $('#choice');
+  $('#choice-title').textContent = title;
+  $('#choice-buttons').innerHTML = options.map((o, i) =>
+    `<button type="button" class="btn ${i === 0 ? 'primary' : ''}" data-i="${i}">${esc(o)}</button>`).join('')
+    + '<button type="button" class="btn" data-i="-1">Cancel</button>';
+  return new Promise((resolve) => {
+    $('#choice-buttons').onclick = (e) => {
+      const b = e.target.closest('button[data-i]');
+      if (!b) return;
+      dlg.close();
+      resolve(b.dataset.i === '-1' ? null : options[Number(b.dataset.i)]);
+    };
+    dlg.onclose = () => resolve(null);
+    dlg.showModal();
+  });
+}
+
 // ---------- create form ----------
 
 function renderPoolPicker() {
@@ -61,8 +83,9 @@ function renderPoolPicker() {
   pool.innerHTML = Object.entries(MAPS).map(([mode, maps]) => `
     <fieldset>
       <legend>${modeIcon(mode)} ${esc(mode)} <button type="button" class="toggle-all" data-mode="${esc(mode)}">toggle all</button></legend>
-      ${maps.map((map) => `
-        <label class="pool-item"><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(map)}" checked>${mapArt(map)}</label>
+      ${maps.map((m) => `
+        <label class="pool-item"><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(m.map)}" ${m.off ? '' : 'checked'}>
+          <span class="tile">${mapArt(m.map)}${variantTag(m)}</span></label>
       `).join('')}
     </fieldset>`).join('');
   updatePoolCount();
@@ -196,12 +219,12 @@ function renderStatus() {
   } else if (s.phase === 'ban') {
     const n = s.bans.length + 1;
     text = yourTurn
-      ? `Your turn to ban (${n}/${s.config.bansPerTeam * 2})`
+      ? `Your turn to ban a map/mode (${n}/${s.config.bansPerTeam * 2})`
       : `${teamName(s.turn)} is banning (${n}/${s.config.bansPerTeam * 2})`;
   } else if (s.phase === 'pick') {
     const n = s.picks.length + 1;
     text = yourTurn
-      ? `Your turn to pick game ${n} of ${s.config.bestOf}`
+      ? `Your turn to pick game ${n} of ${s.config.bestOf}${s.picks.length + 1 === s.config.bestOf ? ' (final game)' : ''}`
       : `${teamName(s.turn)} is picking game ${n} of ${s.config.bestOf}`;
   } else if (s.phase === 'done') {
     text = s.picks.length >= s.config.bestOf
@@ -239,27 +262,27 @@ function renderBoard() {
   const board = $('#board');
   if (s.phase === 'lobby') {
     // Preview the pool in the lobby.
-    board.innerHTML = renderColumns((c) => `<button class="combo" disabled>${mapArt(c.map)}</button>`);
+    board.innerHTML = renderColumns((c) => `<button class="combo" disabled>${mapArt(c.map)}${variantTag(c)}</button>`);
     return;
   }
   const key = (c) => `${c.mode}|${c.map}`;
-  const bans = new Map(s.bans.map((b) => [key(b), b]));
+  const banOf = (c) => s.bans.find((b) => b.map === c.map && b.mode === c.mode);
   const picks = new Map(s.picks.map((p, i) => [key(p), { ...p, game: i + 1 }]));
   const avail = new Set(s.available.map(key));
   const canAct = (s.phase === 'ban' || s.phase === 'pick') && s.you && s.turn === s.you;
 
   board.innerHTML = renderColumns((c) => {
     const k = key(c);
-    if (bans.has(k)) {
-      const b = bans.get(k);
+    const b = banOf(c);
+    if (b) {
       return `<button class="combo banned" disabled>${mapArt(c.map)}<span class="badge ${b.side}">BANNED · ${SIDE_LABEL[b.side].toUpperCase()}</span></button>`;
     }
     if (picks.has(k)) {
       const p = picks.get(k);
-      return `<button class="combo picked" disabled>${mapArt(c.map)}<span class="badge ${p.side}">GAME ${p.game} · ${SIDE_LABEL[p.side].toUpperCase()}</span></button>`;
+      return `<button class="combo picked" disabled>${mapArt(c.map)}<span class="badge ${p.side}">GAME ${p.game} · ${SIDE_LABEL[p.side].toUpperCase()}</span>${p.variant ? `<span class="variant-tag">${esc(p.variant)}</span>` : ''}</button>`;
     }
     if (!avail.has(k)) return `<button class="combo unavailable" disabled title="Map already played">${mapArt(c.map)}</button>`;
-    return `<button class="combo${canAct ? ' actionable' : ''}" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}" ${canAct ? '' : 'disabled'}>${mapArt(c.map)}</button>`;
+    return `<button class="combo${canAct ? ' actionable' : ''}" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}" ${canAct ? '' : 'disabled'}>${mapArt(c.map)}${variantTag(c)}</button>`;
   });
 }
 
@@ -270,13 +293,20 @@ function renderColumns(renderCombo) {
     <div class="mode-col"><h4>${modeIcon(mode)}<span>${esc(mode)}</span></h4>${combos.map(renderCombo).join('')}</div>`).join('');
 }
 
-$('#board').addEventListener('click', (e) => {
+$('#board').addEventListener('click', async (e) => {
   const btn = e.target.closest('.combo[data-map]');
   if (!btn || btn.disabled) return;
   const combo = { mode: btn.dataset.mode, map: btn.dataset.map };
-  const verb = state.phase === 'ban' ? 'Ban' : 'Pick';
-  if (!confirm(`${verb} ${combo.mode} on ${combo.map}?`)) return;
-  action(state.phase === 'ban' ? 'ban' : 'pick', { combo });
+  if (state.phase === 'ban') {
+    if (await choose(`Ban ${combo.mode} on ${combo.map}?`, ['Ban'])) action('ban', { combo });
+    return;
+  }
+  const entry = state.config.pool.find((c) => c.mode === combo.mode && c.map === combo.map);
+  const variant = entry && entry.variants
+    ? await choose(`${combo.mode} on ${combo.map}: choose a variant`, entry.variants)
+    : await choose(`Pick ${combo.mode} on ${combo.map}?`, ['Pick']);
+  if (!variant) return;
+  action('pick', { combo, variant: entry && entry.variants ? variant : undefined });
 });
 
 function renderLogs() {
@@ -289,7 +319,7 @@ function renderLogs() {
       <span class="game-no">G${i + 1}</span>
       <span class="game-art">${mapArt(p.map)}</span>
       <span class="game-info">
-        <span class="game-mode">${modeIcon(p.mode, 'log-icon')}${esc(p.mode)}</span>
+        <span class="game-mode">${modeIcon(p.mode, 'log-icon')}${esc(gameLabel(p))}</span>
         <span class="mode">${esc(SIDE_LABEL[p.side])} pick${p.random ? ' <span class="random">RANDOM</span>' : ''}</span>
       </span>
     </li>`
@@ -300,7 +330,7 @@ function renderRoom() {
   const s = state;
   $('#room-code').textContent = s.code;
   $('#series-info').innerHTML = `BO${s.config.bestOf} · ${s.config.bansPerTeam} ban(s) per team · `
-    + `bans start: ${SIDE_LABEL[s.config.banStarter]} · picks start: ${SIDE_LABEL[s.config.pickStarter]}`
+    + `first ban: ${SIDE_LABEL[s.config.banStarter]} · first pick: ${SIDE_LABEL[s.config.pickStarter]}`
     + (s.config.noRepeatMaps ? ' · no repeat maps' : '');
   teamCard('home');
   teamCard('away');
