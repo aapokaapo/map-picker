@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Halo Infinite Map Veto</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a href="/" class="brand">HALO INFINITE <span>MAP VETO</span></a>
+  </header>
+
+  <main id="app">
+    <!-- Home screen -->
+    <section id="view-home" class="view">
+      <div class="hero">
+        <h1>Map veto for competitive series</h1>
+        <p>One captain creates the room, the other joins with the code.</p>
+        <div class="hero-buttons">
+          <button id="btn-show-create" class="btn primary big">Create Room</button>
+          <button id="btn-show-join" class="btn big">Join Room</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Create room -->
+    <section id="view-create" class="view hidden">
+      <h2>Create Room</h2>
+      <form id="form-create" class="card">
+        <div class="grid2">
+          <label>Your team name
+            <input name="name" maxlength="32" placeholder="e.g. Team Alpha">
+          </label>
+          <label>Your side
+            <select name="side">
+              <option value="home">Home</option>
+              <option value="away">Away</option>
+            </select>
+          </label>
+          <label>Series length
+            <select name="bestOf">
+              <option value="3">BO3</option>
+              <option value="5" selected>BO5</option>
+              <option value="7">BO7</option>
+              <option value="9">BO9</option>
+            </select>
+          </label>
+          <label>Bans per team
+            <input name="bansPerTeam" type="number" min="0" max="10" value="2">
+          </label>
+          <label>Ban phase starts
+            <select name="banStarter">
+              <option value="home">Home</option>
+              <option value="away">Away</option>
+            </select>
+          </label>
+          <label>Pick phase starts
+            <select name="pickStarter">
+              <option value="home">Home</option>
+              <option value="away">Away</option>
+            </select>
+          </label>
+        </div>
+        <label class="check">
+          <input type="checkbox" name="noRepeatMaps" checked>
+          The same map can only be played once in the series
+        </label>
+
+        <div class="pool-head">
+          <h3>Map pool</h3>
+          <span id="pool-count" class="muted"></span>
+        </div>
+        <div id="pool" class="pool"></div>
+
+        <p id="create-error" class="error"></p>
+        <div class="actions">
+          <button type="button" class="btn" data-back>Back</button>
+          <button type="submit" class="btn primary">Create Room</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Join room -->
+    <section id="view-join" class="view hidden">
+      <h2>Join Room</h2>
+      <form id="form-join" class="card narrow">
+        <label>Room code
+          <input name="room" maxlength="5" required autocomplete="off" class="code-input" placeholder="ABCDE">
+        </label>
+        <label>Your team name
+          <input name="name" maxlength="32" placeholder="e.g. Team Bravo">
+        </label>
+        <p id="join-error" class="error"></p>
+        <div class="actions">
+          <button type="button" class="btn" data-back>Back</button>
+          <button type="submit" class="btn primary">Join Room</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Room -->
+    <section id="view-room" class="view hidden">
+      <div class="room-head">
+        <div>
+          <div class="muted small">Room code</div>
+          <div class="room-code" id="room-code"></div>
+          <button id="btn-copy" class="btn small">Copy invite link</button>
+        </div>
+        <div id="series-info" class="muted"></div>
+      </div>
+
+      <div class="teams">
+        <div class="team home" id="team-home"></div>
+        <div class="vs">VS</div>
+        <div class="team away" id="team-away"></div>
+      </div>
+
+      <div id="status" class="status"></div>
+      <p id="room-error" class="error"></p>
+
+      <div id="lobby-actions" class="center"></div>
+
+      <div id="phase-actions" class="center"></div>
+      <div id="board" class="board"></div>
+
+      <div class="columns">
+        <div>
+          <h3>Bans</h3>
+          <ol id="ban-list" class="log"></ol>
+        </div>
+        <div>
+          <h3>Series</h3>
+          <ol id="pick-list" class="log picks"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

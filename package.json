@@ -1,0 +1,12 @@
+{
+  "name": "halo-map-veto",
+  "version": "1.0.0",
+  "description": "Halo Infinite esports map veto: rooms, bans, picks and random pick",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18" }
+}
