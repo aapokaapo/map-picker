@@ -10,16 +10,17 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-// Normalize maps.js into { mode: [{ map, variants? }] }.
+// Normalize maps.js into { mode: [{ map, variant?, off? }] }. A map with variants
+// (Origin CTF: 3 Flag / 5 Flag) becomes one entry per variant.
 const MAP_POOL = {};
 for (const [mode, maps] of Object.entries(require('./maps'))) {
-  MAP_POOL[mode] = maps.map((m) => (typeof m === 'string' ? { map: m } : {
-    map: m.map,
-    ...(m.variants ? { variants: m.variants } : {}),
-    ...(m.off ? { off: true } : {}),
-  }));
+  MAP_POOL[mode] = maps.flatMap((m) => {
+    const base = typeof m === 'string' ? { map: m } : { map: m.map, ...(m.off ? { off: true } : {}) };
+    return m.variants ? m.variants.map((variant) => ({ ...base, variant })) : [base];
+  });
 }
-const poolEntry = (mode, map) => (MAP_POOL[mode] || []).find((m) => m.map === map) || null;
+const poolEntry = (mode, map, variant) =>
+  (MAP_POOL[mode] || []).find((m) => m.map === map && (m.variant || null) === (variant || null)) || null;
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOM_TTL_MS = (Number(process.env.ROOM_TTL_HOURS) || 24) * 60 * 60 * 1000;
@@ -49,27 +50,29 @@ const newCaptain = (name, side) => ({
   name: cleanName(name, side === 'home' ? 'Home' : 'Away'),
   ready: false,
 });
-const comboKey = (c) => `${c.mode}|${c.map}`;
+// comboKey: one selectable entry ("Origin 3 Flag"). groupKey: map + mode, shared by
+// its variants; a ban or pick blocks the whole group.
+const comboKey = (c) => `${c.mode}|${c.map}|${c.variant || ''}`;
+const groupKey = (c) => `${c.mode}|${c.map}`;
 const cleanName = (s, fallback) => String(s || '').trim().slice(0, 32) || fallback;
 
 function isValidCombo(c) {
-  return c && typeof c.map === 'string' && typeof c.mode === 'string' && !!poolEntry(c.mode, c.map);
+  return c && typeof c.map === 'string' && typeof c.mode === 'string' && !!poolEntry(c.mode, c.map, c.variant);
 }
 
 
-// Combos still pickable: in pool, not banned, not picked, and (optionally) map not already played.
+// Combos still pickable: in pool, map+mode not banned or already picked (in any
+// variant), and (optionally) map not already played.
 function available(room) {
-  const banned = new Set(room.bans.map(comboKey));
-  const picked = new Set(room.picks.map(comboKey));
+  const blocked = new Set([...room.bans, ...room.picks].map(groupKey));
   const usedMaps = new Set(room.picks.map((p) => p.map));
   return room.config.pool.filter((c) =>
-    !banned.has(comboKey(c)) && !picked.has(comboKey(c)) &&
-    !(room.config.noRepeatMaps && usedMaps.has(c.map)));
+    !blocked.has(groupKey(c)) && !(room.config.noRepeatMaps && usedMaps.has(c.map)));
 }
 
 // Maximum number of picks still achievable from a set of combos.
 function maxPicks(combos, noRepeatMaps) {
-  return noRepeatMaps ? new Set(combos.map((c) => c.map)).size : combos.length;
+  return new Set(combos.map(noRepeatMaps ? (c) => c.map : groupKey)).size;
 }
 
 function createRoom(body) {
@@ -89,16 +92,16 @@ function createRoom(body) {
   for (const c of Array.isArray(body.pool) ? body.pool : []) {
     if (!isValidCombo(c) || seen.has(comboKey(c))) continue;
     seen.add(comboKey(c));
-    const entry = poolEntry(c.mode, c.map);
-    pool.push(entry.variants ? { map: c.map, mode: c.mode, variants: entry.variants } : { map: c.map, mode: c.mode });
+    pool.push(c.variant ? { map: c.map, mode: c.mode, variant: c.variant } : { map: c.map, mode: c.mode });
   }
   if (maxPicks(pool, noRepeatMaps) < bestOf) {
     throw new Error(noRepeatMaps
       ? `Select at least ${bestOf} different maps for a BO${bestOf}.`
       : `Select at least ${bestOf} map/mode combinations for a BO${bestOf}.`);
   }
-  if (pool.length - 2 * bansPerTeam < bestOf) {
-    throw new Error(`Pool too small: ${pool.length} combinations minus ${2 * bansPerTeam} bans leaves fewer than ${bestOf}.`);
+  const groups = maxPicks(pool, false);
+  if (groups - 2 * bansPerTeam < bestOf) {
+    throw new Error(`Pool too small: ${groups} map/mode combinations minus ${2 * bansPerTeam} bans leaves fewer than ${bestOf}.`);
   }
 
   const room = {
@@ -157,7 +160,7 @@ function setReady(room, side, ready) {
 
 function findAvailable(room, combo) {
   if (!combo) return null;
-  return available(room).find((c) => c.map === combo.map && c.mode === combo.mode) || null;
+  return available(room).find((c) => comboKey(c) === comboKey(combo)) || null;
 }
 
 function ban(room, side, combo) {
@@ -165,9 +168,9 @@ function ban(room, side, combo) {
   if (room.turn !== side) throw new Error('Not your turn.');
   const c = findAvailable(room, combo);
   if (!c) throw new Error('That combination is not available.');
-  const entry = { side, map: c.map, mode: c.mode };
+  const entry = { side, map: c.map, mode: c.mode, variant: c.variant || null };
   // Never allow a ban that makes the series impossible to complete.
-  const remaining = available(room).filter((x) => comboKey(x) !== comboKey(c));
+  const remaining = available(room).filter((x) => groupKey(x) !== groupKey(c));
   if (maxPicks(remaining, room.config.noRepeatMaps) < room.config.bestOf) {
     throw new Error('Banning that would leave too few maps to finish the series.');
   }
@@ -176,23 +179,19 @@ function ban(room, side, combo) {
   else room.turn = other(side);
 }
 
-function pick(room, side, combo, variant, random) {
+function pick(room, side, combo, random) {
   if (room.phase !== 'pick') throw new Error('Not in the pick phase.');
   if (room.turn !== side) throw new Error('Not your turn.');
   let c;
   if (random) {
+    // Only combos not yet banned or picked in this series (any variant).
     const options = available(room);
     c = options[crypto.randomInt(options.length)];
   } else {
     c = findAvailable(room, combo);
   }
   if (!c) throw new Error('That combination is not available.');
-  let chosen = null;
-  if (c.variants) {
-    chosen = random ? c.variants[crypto.randomInt(c.variants.length)] : variant;
-    if (!c.variants.includes(chosen)) throw new Error(`Choose one of: ${c.variants.join(', ')}.`);
-  }
-  room.picks.push({ side, map: c.map, mode: c.mode, variant: chosen, random: !!random });
+  room.picks.push({ side, map: c.map, mode: c.mode, variant: c.variant || null, random: !!random });
   room.turn = other(side);
   checkFinished(room);
 }
@@ -231,6 +230,9 @@ function restore(list) {
   for (const r of list || []) {
     for (const s of SIDES) if (r.captains[s]) delete r.captains[s].rejoinCode; // from older saves
     delete r.rejoinFailures;
+    // Older saves stored { variants: [...] } on one entry: expand to one entry per variant.
+    r.config.pool = r.config.pool.flatMap(({ variants, ...c }) =>
+      (variants ? variants.map((variant) => ({ ...c, variant })) : [c]));
     rooms.set(r.code, { ...r, clients: new Set() });
   }
 }
@@ -366,8 +368,8 @@ async function handleApi(req, res, url) {
 
   if (route === 'ready') setReady(room, side, body.ready);
   else if (route === 'ban') ban(room, side, body.combo);
-  else if (route === 'pick') pick(room, side, body.combo, body.variant, false);
-  else if (route === 'random') pick(room, side, null, null, true);
+  else if (route === 'pick') pick(room, side, body.combo, false);
+  else if (route === 'random') pick(room, side, null, true);
   else return sendJson(res, 404, { error: 'Unknown endpoint.' });
 
   broadcast(room);

@@ -197,4 +197,7 @@ dialog#choice::backdrop { background: rgba(0, 0, 0, .6); }
   .mode-col { grid-template-columns: 1fr; gap: 8px; }
   .mode-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.combo.picked .variant-tag { top: auto; right: auto; bottom: 8%; left: 10%; }
+.combo.picked .variant-tag, .combo.banned .variant-tag { top: auto; right: auto; bottom: 8%; left: 10%; }
+.combo.unavailable .variant-tag { opacity: .5; }
+.pool .mode-maps { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 760px) { .pool .mode-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

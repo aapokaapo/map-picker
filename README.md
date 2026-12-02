@@ -19,7 +19,8 @@ npm test           # run a full veto through the API
 4. Once both captains press **Ready**, the **ban phase** starts. Captains take turns banning one **map/mode combination** each (e.g. Streets Slayer). The same map stays available in its other modes.
 5. In the **pick phase**, captains take turns picking map/mode combinations until the series has enough games. A combination can only be played once.
    - **Random Pick** picks one at random from the combinations still available.
-   - Origin CTF asks the picker to choose **5 Flag or 3 Flag**. A Random Pick also picks the variant at random.
+   - Origin CTF is offered as two options, **Origin 3 Flag** and **Origin 5 Flag**, on Create Room and the pick board. Banning or picking either one removes the other too.
+   - Random Pick only chooses from what's still available, so it never repeats a map/mode already picked in the series (including the other Origin CTF option).
 6. **Copy series** (under Series) copies the result as text ready to paste into Discord: the teams, the bans, and each game's mode, map and who picked it.
 
 Optional: "The same map can only be played once in the series" (off by default). The server refuses a ban that would leave too few combinations to finish the series.
@@ -31,7 +32,7 @@ The pool is set in `maps.js`. Current season:
 |---|---|
 | King of the Hill | Streets, Solitude, Live Fire, Recharge, Lattice |
 | Strongholds | Recharge, Live Fire |
-| Capture the Flag | Aquarius, Origin (5 or 3 Flag), Empyrean, plus Fortress and Forbidden (unticked by default) |
+| Capture the Flag | Aquarius, Origin 3 Flag, Origin 5 Flag, Empyrean, plus Fortress and Forbidden (unticked by default) |
 | Oddball | Streets, Live Fire, Recharge, Lattice |
 | Slayer | Live Fire, Recharge, Streets, Solitude, Origin |
 

@@ -1,6 +1,7 @@
 // Map/mode pool. Order here is the order shown on the site.
 // A map can be a plain name, or an object:
-//   { map, variants }   the picker must choose a variant (e.g. Origin CTF: 5 Flag or 3 Flag)
+//   { map, variants }   one entry per variant (e.g. "Origin 3 Flag", "Origin 5 Flag");
+//                       banning or picking one variant also blocks the others
 //   { map, off: true }  offered on Create Room but unticked by default
 // The room creator can still untick any combination when creating a room.
 module.exports = {
@@ -8,7 +9,7 @@ module.exports = {
   'Strongholds': ['Recharge', 'Live Fire'],
   'Capture the Flag': [
     'Aquarius',
-    { map: 'Origin', variants: ['5 Flag', '3 Flag'] },
+    { map: 'Origin', variants: ['3 Flag', '5 Flag'] },
     'Empyrean',
     { map: 'Fortress', off: true },
     { map: 'Forbidden', off: true },

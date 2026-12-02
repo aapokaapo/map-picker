@@ -27,7 +27,8 @@ async function snapshot(code, token) {
 // The pool exactly as Create Room ticks it by default.
 async function defaultPool() {
   const { maps } = await (await fetch(`${base}/api/maps`)).json();
-  return Object.entries(maps).flatMap(([mode, list]) => list.filter((m) => !m.off).map((m) => ({ mode, map: m.map })));
+  return Object.entries(maps).flatMap(([mode, list]) => list.filter((m) => !m.off)
+    .map((m) => ({ mode, map: m.map, ...(m.variant ? { variant: m.variant } : {}) })));
 }
 
 async function readyRoom(config) {
@@ -40,13 +41,14 @@ async function readyRoom(config) {
   return { code: c.data.code, home: c.data.token, away: j.data.token };
 }
 
-test('map list: season pool, Fortress/Forbidden off by default, Origin CTF has variants', async () => {
+test('map list: season pool, Fortress/Forbidden off by default, Origin 3 Flag and 5 Flag as separate entries', async () => {
   const { maps } = await (await fetch(`${base}/api/maps`)).json();
   const ctf = maps['Capture the Flag'];
-  assert.deepEqual(ctf.find((m) => m.map === 'Origin').variants, ['5 Flag', '3 Flag']);
+  assert.deepEqual(ctf.map((m) => [m.map, m.variant || null]), [
+    ['Aquarius', null], ['Origin', '3 Flag'], ['Origin', '5 Flag'], ['Empyrean', null], ['Fortress', null], ['Forbidden', null]]);
   assert.ok(ctf.find((m) => m.map === 'Fortress').off);
   assert.ok(ctf.find((m) => m.map === 'Forbidden').off);
-  assert.equal((await defaultPool()).length, 19);
+  assert.equal((await defaultPool()).length, 20);
 });
 
 test('season format: BO7, one map/mode ban each, higher seed picks 1,3,5,7', async () => {
@@ -71,15 +73,20 @@ test('season format: BO7, one map/mode ban each, higher seed picks 1,3,5,7', asy
   const keys = s.available.map((x) => `${x.mode}|${x.map}`);
   assert.ok(!keys.includes('Slayer|Streets'));
   assert.ok(keys.includes('King of the Hill|Streets'), 'same map in another mode stays available');
-  assert.equal(s.available.length, 17);
+  assert.equal(s.available.length, 18);
 
   // Banned combo cannot be picked.
   assert.equal((await post('pick', { room: code, token: home, combo: { mode: 'Slayer', map: 'Streets' } })).status, 400);
-  // Origin CTF needs a variant.
-  const origin = { mode: 'Capture the Flag', map: 'Origin' };
-  assert.equal((await post('pick', { room: code, token: home, combo: origin })).status, 400);
-  assert.equal((await post('pick', { room: code, token: home, combo: origin, variant: '4 Flag' })).status, 400);
-  assert.equal((await post('pick', { room: code, token: home, combo: origin, variant: '3 Flag' })).status, 200); // G1 home
+  // Origin CTF is picked as "Origin 3 Flag" or "Origin 5 Flag".
+  const origin3 = { mode: 'Capture the Flag', map: 'Origin', variant: '3 Flag' };
+  const origin5 = { mode: 'Capture the Flag', map: 'Origin', variant: '5 Flag' };
+  assert.equal((await post('pick', { room: code, token: home, combo: { mode: 'Capture the Flag', map: 'Origin' } })).status, 400);
+  assert.equal((await post('pick', { room: code, token: home, combo: { ...origin3, variant: '4 Flag' } })).status, 400);
+  assert.equal((await post('pick', { room: code, token: home, combo: origin3 })).status, 200); // G1 home
+  // Picking 3 Flag also blocks 5 Flag.
+  s = await snapshot(code, away);
+  assert.ok(!s.available.some((x) => x.map === 'Origin' && x.mode === 'Capture the Flag'));
+  assert.equal((await post('pick', { room: code, token: away, combo: origin5 })).status, 400);
 
   assert.equal((await post('pick', { room: code, token: away, combo: { mode: 'King of the Hill', map: 'Streets' } })).status, 200); // G2
   assert.equal((await post('pick', { room: code, token: home, combo: { mode: 'Slayer', map: 'Origin' } })).status, 200, 'same map, other mode'); // G3
@@ -100,13 +107,45 @@ test('season format: BO7, one map/mode ban each, higher seed picks 1,3,5,7', asy
   assert.ok(!JSON.stringify(s).includes(home), 'tokens must not leak');
 });
 
-test('random pick of Origin CTF also picks a variant', async () => {
-  const pool = [{ mode: 'Capture the Flag', map: 'Origin' }, { mode: 'Slayer', map: 'Recharge' }, { mode: 'Oddball', map: 'Lattice' }];
-  const { code, home, away } = await readyRoom({ bestOf: 3, bansPerTeam: 0, pool });
-  for (const token of [home, away, home]) await post('random', { room: code, token });
-  const s = await snapshot(code, home);
-  const origin = s.picks.find((p) => p.map === 'Origin');
-  assert.ok(['5 Flag', '3 Flag'].includes(origin.variant));
+test('banning Origin 5 Flag also removes Origin 3 Flag', async () => {
+  const pool = await defaultPool();
+  const { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, banStarter: 'home', pool });
+  assert.equal((await post('ban', { room: code, token: home, combo: { mode: 'Capture the Flag', map: 'Origin', variant: '5 Flag' } })).status, 200);
+  assert.equal((await post('ban', { room: code, token: away, combo: { mode: 'Capture the Flag', map: 'Origin', variant: '3 Flag' } })).status, 400);
+  let s = await snapshot(code, home);
+  assert.deepEqual([s.bans[0].map, s.bans[0].variant], ['Origin', '5 Flag']);
+  assert.ok(!s.available.some((x) => x.map === 'Origin' && x.mode === 'Capture the Flag'));
+  assert.ok(s.available.some((x) => x.map === 'Origin' && x.mode === 'Slayer'), 'Origin Slayer unaffected');
+  assert.equal((await post('ban', { room: code, token: away, combo: { mode: 'Slayer', map: 'Origin' } })).status, 200);
+  s = await snapshot(code, home);
+  assert.equal(s.phase, 'pick');
+  assert.equal((await post('pick', { room: code, token: home, combo: { mode: 'Capture the Flag', map: 'Origin', variant: '3 Flag' } })).status, 400);
+});
+
+test('random pick never repeats a map/mode combination already picked (incl. the other Origin variant)', async () => {
+  // Small pool so every random pick is forced to avoid earlier ones: 3 groups, 4 entries, BO3.
+  const pool = [
+    { mode: 'Capture the Flag', map: 'Origin', variant: '3 Flag' },
+    { mode: 'Capture the Flag', map: 'Origin', variant: '5 Flag' },
+    { mode: 'Slayer', map: 'Recharge' },
+    { mode: 'Oddball', map: 'Lattice' },
+  ];
+  for (let run = 0; run < 25; run++) {
+    const { code, home, away } = await readyRoom({ bestOf: 3, bansPerTeam: 0, pool });
+    for (const token of [home, away, home]) assert.equal((await post('random', { room: code, token })).status, 200);
+    const s = await snapshot(code, home);
+    assert.equal(s.phase, 'done');
+    assert.equal(new Set(s.picks.map((p) => `${p.mode}|${p.map}`)).size, 3, JSON.stringify(s.picks));
+  }
+  // Full season pool: 7 random picks, all different combinations.
+  const big = await defaultPool();
+  for (let run = 0; run < 10; run++) {
+    const { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 0, pool: big });
+    for (let i = 0; i < 7; i++) await post('random', { room: code, token: i % 2 ? away : home });
+    const s = await snapshot(code, home);
+    assert.equal(s.picks.length, 7);
+    assert.equal(new Set(s.picks.map((p) => `${p.mode}|${p.map}`)).size, 7);
+  }
 });
 
 test('rejects bad configs and impossible bans', async () => {

@@ -54,8 +54,13 @@ function mapArt(map) {
     : `<span class="map-fallback"><span>${esc(map)}</span></span>`;
 }
 
-const variantTag = (c) => (c.variants ? `<span class="variant-tag">${c.variants.map(esc).join(' / ')}</span>` : '');
+// Origin CTF is offered as two entries: "Origin 3 Flag" and "Origin 5 Flag".
+const variantTag = (c) => (c.variant ? `<span class="variant-tag">${esc(c.variant)}</span>` : '');
+const mapName = (c) => (c.variant ? `${c.map} ${c.variant}` : c.map);
+const comboKey = (c) => `${c.mode}|${c.map}|${c.variant || ''}`;
+const groupKey = (c) => `${c.mode}|${c.map}`;
 const gameLabel = (p) => `${p.mode}${p.variant ? ` · ${p.variant}` : ''}`;
+const variantAttr = (c) => (c.variant ? ` data-variant="${esc(c.variant)}"` : '');
 
 // Modal with one button per option; resolves to the chosen option or null.
 function choose(title, options) {
@@ -84,7 +89,7 @@ function renderPoolPicker() {
     <fieldset>
       <legend>${modeIcon(mode)} ${esc(mode)} <button type="button" class="toggle-all" data-mode="${esc(mode)}">toggle all</button></legend>
       <div class="mode-maps">${maps.map((m) => `
-        <label class="pool-item"><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(m.map)}" ${m.off ? '' : 'checked'}>
+        <label class="pool-item" title="${esc(`${mode}: ${mapName(m)}`)}"><input type="checkbox" data-mode="${esc(mode)}" data-map="${esc(m.map)}"${variantAttr(m)} ${m.off ? '' : 'checked'}>
           <span class="tile">${mapArt(m.map)}${variantTag(m)}</span></label>
       `).join('')}</div>
     </fieldset>`).join('');
@@ -93,7 +98,7 @@ function renderPoolPicker() {
 
 function selectedPool() {
   return [...document.querySelectorAll('#pool input[type=checkbox]:checked')]
-    .map((cb) => ({ mode: cb.dataset.mode, map: cb.dataset.map }));
+    .map((cb) => ({ mode: cb.dataset.mode, map: cb.dataset.map, ...(cb.dataset.variant ? { variant: cb.dataset.variant } : {}) }));
 }
 
 function updatePoolCount() {
@@ -311,9 +316,15 @@ function renderBoard() {
     board.innerHTML = renderColumns((c) => `<button class="combo" disabled>${mapArt(c.map)}${variantTag(c)}</button>`);
     return;
   }
-  const key = (c) => `${c.mode}|${c.map}`;
-  const banOf = (c) => s.bans.find((b) => b.map === c.map && b.mode === c.mode);
+  const key = comboKey;
+  const banOf = (c) => s.bans.find((b) => comboKey(b) === comboKey(c));
   const picks = new Map(s.picks.map((p, i) => [key(p), { ...p, game: i + 1 }]));
+  // Why a combo is unavailable: its other variant was banned/picked, or the map was played.
+  const blockedBy = (c) => {
+    const g = [...s.bans, ...s.picks].find((x) => groupKey(x) === groupKey(c));
+    if (g) return `${c.mode} on ${c.map} is already ${s.bans.includes(g) ? 'banned' : 'picked'} (${mapName(g)})`;
+    return 'Map already played';
+  };
   const avail = new Set(s.available.map(key));
   const canAct = (s.phase === 'ban' || s.phase === 'pick') && s.you && s.turn === s.you;
 
@@ -321,14 +332,14 @@ function renderBoard() {
     const k = key(c);
     const b = banOf(c);
     if (b) {
-      return `<button class="combo banned" disabled>${mapArt(c.map)}<span class="badge ${b.side}">BANNED · ${SIDE_LABEL[b.side].toUpperCase()}</span></button>`;
+      return `<button class="combo banned" disabled>${mapArt(c.map)}<span class="badge ${b.side}">BANNED · ${SIDE_LABEL[b.side].toUpperCase()}</span>${variantTag(c)}</button>`;
     }
     if (picks.has(k)) {
       const p = picks.get(k);
       return `<button class="combo picked" disabled>${mapArt(c.map)}<span class="badge ${p.side}">GAME ${p.game} · ${SIDE_LABEL[p.side].toUpperCase()}</span>${p.variant ? `<span class="variant-tag">${esc(p.variant)}</span>` : ''}</button>`;
     }
-    if (!avail.has(k)) return `<button class="combo unavailable" disabled title="Map already played">${mapArt(c.map)}</button>`;
-    return `<button class="combo${canAct ? ' actionable' : ''}" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}" ${canAct ? '' : 'disabled'}>${mapArt(c.map)}${variantTag(c)}</button>`;
+    if (!avail.has(k)) return `<button class="combo unavailable" disabled title="${esc(blockedBy(c))}">${mapArt(c.map)}${variantTag(c)}</button>`;
+    return `<button class="combo${canAct ? ' actionable' : ''}" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}"${variantAttr(c)} ${canAct ? '' : 'disabled'}>${mapArt(c.map)}${variantTag(c)}</button>`;
   });
 }
 
@@ -342,23 +353,18 @@ function renderColumns(renderCombo) {
 $('#board').addEventListener('click', async (e) => {
   const btn = e.target.closest('.combo[data-map]');
   if (!btn || btn.disabled) return;
-  const combo = { mode: btn.dataset.mode, map: btn.dataset.map };
-  if (state.phase === 'ban') {
-    if (await choose(`Ban ${combo.mode} on ${combo.map}?`, ['Ban'])) action('ban', { combo });
-    return;
+  const combo = { mode: btn.dataset.mode, map: btn.dataset.map, ...(btn.dataset.variant ? { variant: btn.dataset.variant } : {}) };
+  const verb = state.phase === 'ban' ? 'Ban' : 'Pick';
+  const note = combo.variant ? ' This also removes the other Origin CTF option.' : '';
+  if (await choose(`${verb} ${combo.mode} on ${mapName(combo)}?${note}`, [verb])) {
+    action(state.phase === 'ban' ? 'ban' : 'pick', { combo });
   }
-  const entry = state.config.pool.find((c) => c.mode === combo.mode && c.map === combo.map);
-  const variant = entry && entry.variants
-    ? await choose(`${combo.mode} on ${combo.map}: choose a variant`, entry.variants)
-    : await choose(`Pick ${combo.mode} on ${combo.map}?`, ['Pick']);
-  if (!variant) return;
-  action('pick', { combo, variant: entry && entry.variants ? variant : undefined });
 });
 
 function renderLogs() {
   const s = state;
   $('#ban-list').innerHTML = s.bans.map((b) =>
-    `<li>${modeIcon(b.mode, 'log-icon')}<span class="who ${b.side}">${esc(SIDE_LABEL[b.side])}</span> banned <b>${esc(b.map)}</b> <span class="mode">${esc(b.mode)}</span></li>`
+    `<li>${modeIcon(b.mode, 'log-icon')}<span class="who ${b.side}">${esc(SIDE_LABEL[b.side])}</span> banned <b>${esc(mapName(b))}</b> <span class="mode">${esc(b.mode)}</span></li>`
   ).join('') || '<li class="muted" style="list-style:none">—</li>';
   $('#pick-list').innerHTML = s.picks.map((p, i) =>
     `<li class="game">
@@ -378,11 +384,10 @@ function seriesText() {
   const team = (side) => (s.captains[side] ? s.captains[side].name : SIDE_LABEL[side]);
   const lines = [`**${team('home')} vs ${team('away')}** · BO${s.config.bestOf} · room ${s.code}`];
   if (s.bans.length) {
-    lines.push(`Bans: ${s.bans.map((b) => `~~${b.mode} – ${b.map}~~ (${team(b.side)})`).join(', ')}`);
+    lines.push(`Bans: ${s.bans.map((b) => `~~${b.mode} – ${mapName(b)}~~ (${team(b.side)})`).join(', ')}`);
   }
   s.picks.forEach((p, i) => {
-    const mode = p.variant ? `${p.mode} (${p.variant})` : p.mode;
-    lines.push(`Game ${i + 1}: **${mode} – ${p.map}** · ${team(p.side)} pick${p.random ? ' 🎲' : ''}`);
+    lines.push(`Game ${i + 1}: **${p.mode} – ${mapName(p)}** · ${team(p.side)} pick${p.random ? ' 🎲' : ''}`);
   });
   if (s.phase !== 'done') lines.push(`_Veto in progress: ${s.picks.length}/${s.config.bestOf} games picked_`);
   return lines.join('\n');
