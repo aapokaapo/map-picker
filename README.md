@@ -40,7 +40,7 @@ Rooms are kept in server memory and removed after 6 hours of inactivity. Restart
 - Map banners: `public/img/maps/<name>.png`. The file name is the map name in lowercase with spaces replaced by `-` (e.g. `live-fire.png`, 535×157).
 - Mode icons: `public/img/modes/<mode>.png` (e.g. `capture-the-flag.png`, white on a transparent background).
 
-Maps without an image (currently Lattice) are shown as a generated banner with the map name. Add the file and restart the server.
+Maps without an image are shown as a generated banner with the map name. Add the file and restart the server.
 
 ### Making a new map banner
 `tools/make-banner.py` turns any screenshot into a banner that matches the others: 535×157, slanted edges, dark bar and the name in Exo 2 Light (SIL OFL, `tools/fonts/`).
