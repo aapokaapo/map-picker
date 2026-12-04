@@ -2,6 +2,8 @@
 
 Map veto website for competitive Halo Infinite series. It needs Node.js 18 or newer and has no npm dependencies.
 
+live website is at https://mappicker.aapokaapostats.site
+
 ```bash
 npm start          # http://localhost:3000  (change the port with PORT=8080 npm start)
 npm test           # run a full veto through the API
