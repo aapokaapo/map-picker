@@ -49,6 +49,7 @@ h1, h2, h3 { margin: 0 0 12px; }
 .card.narrow { max-width: 420px; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+.option-help { margin: 4px 0 0 26px; line-height: 1.4; }
 input, select {
   background: var(--bg); color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: 9px 10px; font-size: 15px;
