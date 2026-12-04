@@ -28,7 +28,7 @@ npm test           # run a full veto through the API
 
 Options in Create Room:
 
-- **Force HCS format** (on by default). Games 2, 5 and 7 can only be Slayer, and the other games (1, 3, 4, 6) can only be objective modes. In BO3 it's just game 2; in BO5, games 2 and 5. Random Pick follows the rule too. Create Room refuses a pool that doesn't have enough Slayer and objective combinations.
+- **Force HCS format** (off by default). Games 2, 5 and 7 can only be Slayer, and the other games (1, 3, 4, 6) can only be objective modes. In BO3 it's just game 2; in BO5, games 2 and 5. Random Pick follows the rule too. Create Room refuses a pool that doesn't have enough Slayer and objective combinations.
 - **The same map can only be played once in the series** (off by default).
 
 The server refuses a ban or pick that would leave too few combinations to finish the series (those tiles are greyed out, and hovering one says why).
