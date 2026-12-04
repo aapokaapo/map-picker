@@ -87,6 +87,14 @@ function choose(title, options) {
   });
 }
 
+// Optional rule: some games must be Slayer, the others objective (see server.js).
+function gameRule(game) {
+  const games = state.config.slayerGames || [];
+  if (!games.length) return null;
+  return games.includes(game) ? 'slayer' : 'objective';
+}
+const ruleText = (game) => ({ slayer: ': Slayer', objective: ': objective' }[gameRule(game)] || '');
+
 // ---------- create form ----------
 
 function renderPoolPicker() {
@@ -143,6 +151,7 @@ $('#form-create').addEventListener('submit', async (e) => {
       banStarter: f.banStarter.value,
       pickStarter: f.pickStarter.value,
       noRepeatMaps: f.noRepeatMaps.checked,
+      forceSlayer: f.forceSlayer.checked,
       pool: selectedPool(),
     });
     saveSession(res.code, res.token);
@@ -276,8 +285,8 @@ function renderStatus() {
   } else if (s.phase === 'pick') {
     const n = s.picks.length + 1;
     text = yourTurn
-      ? `Your turn to pick game ${n} of ${s.config.bestOf}${s.picks.length + 1 === s.config.bestOf ? ' (final game)' : ''}`
-      : `${teamName(s.turn)} is picking game ${n} of ${s.config.bestOf}`;
+      ? `Your turn to pick game ${n} of ${s.config.bestOf}${ruleText(n)}${s.picks.length + 1 === s.config.bestOf ? ' (final game)' : ''}`
+      : `${teamName(s.turn)} is picking game ${n} of ${s.config.bestOf}${ruleText(n)}`;
   }
   if ((s.phase === 'ban' || s.phase === 'pick') && s.turn !== s.you && s.captains[s.turn] && !s.captains[s.turn].online) {
     text = `${teamName(s.turn)} is disconnected. Waiting for them to rejoin…`;
@@ -332,7 +341,14 @@ function renderBoard() {
   const blockedBy = (c) => {
     const g = [...s.bans, ...s.picks].find((x) => groupKey(x) === groupKey(c));
     if (g) return `${c.mode} on ${c.map} is already ${s.bans.includes(g) ? 'banned' : 'picked'} (${mapName(g)})`;
-    return 'Map already played';
+    if (s.config.noRepeatMaps && s.picks.some((p) => p.map === c.map)) return 'Map already played';
+    if (s.phase === 'pick') {
+      const rule = gameRule(s.picks.length + 1);
+      if (rule === 'slayer' && c.mode !== 'Slayer') return `Game ${s.picks.length + 1} must be Slayer`;
+      if (rule === 'objective' && c.mode === 'Slayer') return `Game ${s.picks.length + 1} must be an objective mode (Slayer is games ${s.config.slayerGames.join(', ')})`;
+      return 'Picking this would leave too few maps to finish the series';
+    }
+    return 'Banning this would leave too few maps to finish the series';
   };
   const avail = new Set(s.available.map(key));
   const canAct = (s.phase === 'ban' || s.phase === 'pick') && s.you && s.turn === s.you;
@@ -347,7 +363,7 @@ function renderBoard() {
       const p = picks.get(k);
       return `<button class="combo picked" disabled>${mapArt(c.map)}<span class="badge ${p.side}">GAME ${p.game} · ${SIDE_LABEL[p.side].toUpperCase()}</span>${p.variant ? `<span class="variant-tag">${esc(p.variant)}</span>` : ''}</button>`;
     }
-    if (!avail.has(k)) return `<button class="combo unavailable" disabled title="${esc(blockedBy(c))}">${mapArt(c.map)}${variantTag(c)}</button>`;
+    if (!avail.has(k)) return `<button class="combo unavailable" disabled data-mode="${esc(c.mode)}" data-map="${esc(c.map)}"${variantAttr(c)} title="${esc(blockedBy(c))}">${mapArt(c.map)}${variantTag(c)}</button>`;
     return `<button class="combo${canAct ? ' actionable' : ''}" data-mode="${esc(c.mode)}" data-map="${esc(c.map)}"${variantAttr(c)} ${canAct ? '' : 'disabled'}>${mapArt(c.map)}${variantTag(c)}</button>`;
   });
 }
@@ -416,7 +432,8 @@ function renderRoom() {
   $('#room-code').textContent = s.code;
   $('#series-info').innerHTML = `BO${s.config.bestOf} · ${s.config.bansPerTeam} ban(s) per team · `
     + `first ban: ${SIDE_LABEL[s.config.banStarter]} · first pick: ${SIDE_LABEL[s.config.pickStarter]}`
-    + (s.config.noRepeatMaps ? ' · no repeat maps' : '');
+    + (s.config.noRepeatMaps ? ' · no repeat maps' : '')
+    + (s.config.slayerGames && s.config.slayerGames.length ? ` · Slayer: games ${s.config.slayerGames.join(', ')}` : '');
   teamCard('home');
   teamCard('away');
   renderStatus();

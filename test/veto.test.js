@@ -195,6 +195,82 @@ test('rejects bad configs and impossible bans', async () => {
 });
 
 // Open a live connection and collect every state it receives.
+test('forced Slayer: games 2, 5 and 7 are Slayer, the rest objective', async () => {
+  const pool = await defaultPool();
+  const slayer = (map) => ({ mode: 'Slayer', map });
+  const koth = (map) => ({ mode: 'King of the Hill', map });
+
+  // Off unless asked for.
+  let { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, pool });
+  assert.deepEqual((await snapshot(code, home)).config.slayerGames, []);
+
+  ({ code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, banStarter: 'away', pickStarter: 'home', forceSlayer: true, pool }));
+  let s = await snapshot(code, home);
+  assert.deepEqual(s.config.slayerGames, [2, 5, 7]);
+  assert.equal((await post('ban', { room: code, token: away, combo: slayer('Streets') })).status, 200);
+  assert.equal((await post('ban', { room: code, token: home, combo: slayer('Solitude') })).status, 200);
+
+  s = await snapshot(code, home);
+  assert.equal(s.phase, 'pick');
+  assert.ok(s.available.length && s.available.every((c) => c.mode !== 'Slayer'), 'game 1 is objective');
+  let r = await post('pick', { room: code, token: home, combo: slayer('Recharge') });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /objective/);
+  assert.equal((await post('pick', { room: code, token: home, combo: koth('Streets') })).status, 200); // G1
+
+  s = await snapshot(code, away);
+  assert.ok(s.available.every((c) => c.mode === 'Slayer'), 'game 2 is Slayer');
+  r = await post('pick', { room: code, token: away, combo: koth('Recharge') });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /Slayer/);
+  assert.equal((await post('pick', { room: code, token: away, combo: slayer('Recharge') })).status, 200); // G2
+
+  const tokens = { home, away };
+  for (let g = 3; g <= 7; g++) {
+    assert.equal((await post('random', { room: code, token: tokens[g % 2 ? 'home' : 'away'] })).status, 200);
+  }
+  s = await snapshot(code, null);
+  assert.equal(s.phase, 'done');
+  assert.deepEqual(s.picks.map((p) => p.mode === 'Slayer'), [false, true, false, false, true, false, true]);
+});
+
+test('forced Slayer: random picks always follow the rule', async () => {
+  const pool = await defaultPool();
+  for (let i = 0; i < 25; i++) {
+    const { code, home, away } = await readyRoom({ bestOf: 7, bansPerTeam: 1, forceSlayer: true, pool });
+    let s = await snapshot(code, home);
+    const tok = (side) => (side === 'home' ? home : away);
+    while (s.phase === 'ban') {
+      assert.equal((await post('ban', { room: code, token: tok(s.turn), combo: s.available[0] })).status, 200);
+      s = await snapshot(code, home);
+    }
+    while (s.phase === 'pick') {
+      assert.equal((await post('random', { room: code, token: tok(s.turn) })).status, 200);
+      s = await snapshot(code, home);
+    }
+    assert.deepEqual(s.picks.map((p) => p.mode === 'Slayer'), [false, true, false, false, true, false, true]);
+  }
+});
+
+test('forced Slayer: bans that would leave too few Slayer maps are refused, and bad pools rejected', async () => {
+  const pool = await defaultPool();
+  const onlyThreeSlayer = pool.filter((c) => c.mode !== 'Slayer' || ['Live Fire', 'Recharge', 'Streets'].includes(c.map));
+  const { code, home, away } = await readyRoom({ bestOf: 7, banStarter: 'home', forceSlayer: true, bansPerTeam: 1, pool: onlyThreeSlayer });
+  const r = await post('ban', { room: code, token: home, combo: { mode: 'Slayer', map: 'Streets' } });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /too few/);
+  const s = await snapshot(code, away);
+  assert.ok(s.available.every((c) => c.mode !== 'Slayer'), 'Slayer combos cannot be banned');
+
+  const twoSlayer = pool.filter((c) => c.mode !== 'Slayer' || ['Live Fire', 'Recharge'].includes(c.map));
+  const c = await post('create', { name: 'A', side: 'home', bestOf: 7, bansPerTeam: 1, forceSlayer: true, pool: twoSlayer });
+  assert.equal(c.status, 400);
+  assert.match(c.data.error, /Slayer/);
+  // BO3 only needs game 2 to be Slayer.
+  const bo3 = await post('create', { name: 'A', side: 'home', bestOf: 3, bansPerTeam: 1, forceSlayer: true, pool: twoSlayer });
+  assert.equal(bo3.status, 200, bo3.data.error);
+});
+
 async function listen(code, token) {
   const ctrl = new AbortController();
   const res = await fetch(`${base}/api/events?room=${code}&token=${token || ''}`, { signal: ctrl.signal });

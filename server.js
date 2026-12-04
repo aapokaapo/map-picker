@@ -61,13 +61,65 @@ function isValidCombo(c) {
 }
 
 
-// Combos still pickable: in pool, map+mode not banned or already picked (in any
-// variant), and (optionally) map not already played.
+// Optional rule: games 2, 5 and 7 must be Slayer; the other games are objective modes.
+const SLAYER = 'Slayer';
+const FORCED_SLAYER_GAMES = [2, 5, 7];
+
+// What game number `game` (1-based) must be: 'slayer', 'objective' or null (anything).
+function gameRule(config, game) {
+  if (!config.slayerGames || !config.slayerGames.length) return null;
+  return config.slayerGames.includes(game) ? 'slayer' : 'objective';
+}
+const fitsRule = (c, rule) => !rule || (rule === 'slayer') === (c.mode === SLAYER);
+
+// Combos not yet used: map+mode not banned or already picked (in any variant),
+// and (optionally) map not already played.
+function openCombos(config, bans, picks) {
+  const blocked = new Set([...bans, ...picks].map(groupKey));
+  const usedMaps = new Set(picks.map((p) => p.map));
+  return config.pool.filter((c) =>
+    !blocked.has(groupKey(c)) && !(config.noRepeatMaps && usedMaps.has(c.map)));
+}
+
+// Can every remaining game still get a map? Matches the remaining games to distinct
+// map+mode combinations (distinct maps with "no repeat maps"), respecting the
+// Slayer rule. Small bipartite matching: at most 9 games and a few dozen combos.
+function canFinish(config, bans, picks) {
+  const options = new Map(); // resource key -> combos using it
+  for (const c of openCombos(config, bans, picks)) {
+    const key = config.noRepeatMaps ? c.map : groupKey(c);
+    if (!options.has(key)) options.set(key, []);
+    options.get(key).push(c);
+  }
+  const owner = new Map(); // resource key -> game it is assigned to
+  const assign = (game, seen) => {
+    const rule = gameRule(config, game);
+    for (const [key, combos] of options) {
+      if (seen.has(key) || !combos.some((c) => fitsRule(c, rule))) continue;
+      seen.add(key);
+      if (!owner.has(key) || assign(owner.get(key), seen)) { owner.set(key, game); return true; }
+    }
+    return false;
+  };
+  for (let game = picks.length + 1; game <= config.bestOf; game++) {
+    if (!assign(game, new Set())) return false;
+  }
+  return true;
+}
+
+// What the captain to act may choose now. Bans and picks that would make the
+// series impossible to finish are left out; picks must fit the current game's rule.
 function available(room) {
-  const blocked = new Set([...room.bans, ...room.picks].map(groupKey));
-  const usedMaps = new Set(room.picks.map((p) => p.map));
-  return room.config.pool.filter((c) =>
-    !blocked.has(groupKey(c)) && !(room.config.noRepeatMaps && usedMaps.has(c.map)));
+  const { config, bans, picks } = room;
+  const open = openCombos(config, bans, picks);
+  if (room.phase === 'ban') {
+    return open.filter((c) => canFinish(config, [...bans, c], picks));
+  }
+  if (room.phase === 'pick') {
+    const rule = gameRule(config, picks.length + 1);
+    return open.filter((c) => fitsRule(c, rule) && canFinish(config, bans, [...picks, c]));
+  }
+  return [];
 }
 
 // Maximum number of picks still achievable from a set of combos.
@@ -86,6 +138,7 @@ function createRoom(body) {
   const banStarter = SIDES.includes(body.banStarter) ? body.banStarter : 'home';
   const pickStarter = SIDES.includes(body.pickStarter) ? body.pickStarter : banStarter;
   const noRepeatMaps = body.noRepeatMaps === true;
+  const slayerGames = body.forceSlayer === true ? FORCED_SLAYER_GAMES.filter((g) => g <= bestOf) : [];
 
   const seen = new Set();
   const pool = [];
@@ -103,11 +156,15 @@ function createRoom(body) {
   if (groups - 2 * bansPerTeam < bestOf) {
     throw new Error(`Pool too small: ${groups} map/mode combinations minus ${2 * bansPerTeam} bans leaves fewer than ${bestOf}.`);
   }
+  if (slayerGames.length && !canFinish({ bestOf, noRepeatMaps, pool, slayerGames }, [], [])) {
+    throw new Error(`Games ${slayerGames.join(', ')} must be Slayer and the rest objective: `
+      + `select at least ${slayerGames.length} Slayer and ${bestOf - slayerGames.length} objective combinations.`);
+  }
 
   const room = {
     code: newCode(),
     lastActive: Date.now(),
-    config: { bestOf, bansPerTeam, banStarter, pickStarter, noRepeatMaps, pool },
+    config: { bestOf, bansPerTeam, banStarter, pickStarter, noRepeatMaps, slayerGames, pool },
     captains: { home: null, away: null },
     phase: 'lobby', // lobby -> ban -> pick -> done
     turn: null,
@@ -167,16 +224,14 @@ function ban(room, side, combo) {
   if (room.phase !== 'ban') throw new Error('Not in the ban phase.');
   if (room.turn !== side) throw new Error('Not your turn.');
   const c = findAvailable(room, combo);
-  if (!c) throw new Error('That combination is not available.');
-  const entry = { side, map: c.map, mode: c.mode, variant: c.variant || null };
-  // Never allow a ban that makes the series impossible to complete.
-  const remaining = available(room).filter((x) => groupKey(x) !== groupKey(c));
-  if (maxPicks(remaining, room.config.noRepeatMaps) < room.config.bestOf) {
-    throw new Error('Banning that would leave too few maps to finish the series.');
+  if (!c) {
+    const open = openCombos(room.config, room.bans, room.picks).some((x) => comboKey(x) === comboKey(combo || {}));
+    throw new Error(open ? 'Banning that would leave too few maps to finish the series.' : 'That combination is not available.');
   }
-  room.bans.push(entry);
-  if (room.bans.length >= room.config.bansPerTeam * 2) startPicks(room);
-  else room.turn = other(side);
+  room.bans.push({ side, map: c.map, mode: c.mode, variant: c.variant || null });
+  room.turn = other(side);
+  // Done banning, or no ban left that keeps the series possible: go to picks.
+  if (room.bans.length >= room.config.bansPerTeam * 2 || available(room).length === 0) startPicks(room);
 }
 
 function pick(room, side, combo, random) {
@@ -199,7 +254,13 @@ function pick(room, side, combo, random) {
   } else {
     c = findAvailable(room, combo);
   }
-  if (!c) throw new Error('That combination is not available.');
+  if (!c) {
+    const rule = gameRule(room.config, room.picks.length + 1);
+    if (combo && rule && !fitsRule(combo, rule)) {
+      throw new Error(`Game ${room.picks.length + 1} must be ${rule === 'slayer' ? 'Slayer' : 'an objective mode'}.`);
+    }
+    throw new Error('That combination is not available.');
+  }
   room.picks.push({ side, map: c.map, mode: c.mode, variant: c.variant || null, random: !!random });
   room.turn = other(side);
   checkFinished(room);
@@ -238,6 +299,7 @@ function serialize() {
 function restore(list) {
   for (const r of list || []) {
     for (const s of SIDES) if (r.captains[s]) delete r.captains[s].rejoinCode; // from older saves
+    r.config.slayerGames ||= [];
     delete r.rejoinFailures;
     // Older saves stored { variants: [...] } on one entry: expand to one entry per variant.
     r.config.pool = r.config.pool.flatMap(({ variants, ...c }) =>

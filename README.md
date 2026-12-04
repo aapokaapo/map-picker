@@ -26,7 +26,12 @@ npm test           # run a full veto through the API
    - Every map/mode counts as one option for Random Pick. Origin CTF is one option, not two; once it's chosen, 3 Flag or 5 Flag is picked at random.
 6. **Copy series** (under Series) copies the result as text ready to paste into Discord: the teams, the bans, and each game's mode, map and who picked it.
 
-Optional: "The same map can only be played once in the series" (off by default). The server refuses a ban that would leave too few combinations to finish the series.
+Options in Create Room:
+
+- **Games 2, 5 and 7 are Slayer** (on by default). Those games can only be Slayer, and the other games (1, 3, 4, 6) can only be objective modes. In BO3 it's just game 2; in BO5, games 2 and 5. Random Pick follows the rule too. Create Room refuses a pool that doesn't have enough Slayer and objective combinations.
+- **The same map can only be played once in the series** (off by default).
+
+The server refuses a ban or pick that would leave too few combinations to finish the series (those tiles are greyed out, and hovering one says why).
 
 ## Map pool
 The pool is set in `maps.js`. Current season:
